@@ -16,7 +16,7 @@ export function Create({ p, start = 'all', onClose }) {
   const Size = ({ s }) => <button className="ctile" onClick={() => p.create('Untitled ' + s.name.toLowerCase(), blankDoc(s.w, s.h))}><span><Art k={s.id} /></span><b>{s.name}</b><small>{s.w} × {s.h} px</small></button>
   const Doc = ({ t }) => <button className="ctile" onClick={() => p.createDoc(t)}><span>{t.src ? <img src={t.src} alt="" /> : <Art k="doc" />}</span><b>{t.name}</b><small>{t.note}</small></button>
   const items = g => (g === 'Documents' ? docs.map(t => <Doc key={t.name} t={t} />) : SIZES.filter(s => s.group === g).map(s => <Size key={s.id} s={s} />))
-  const top = ['slides', 'portrait', 'a4', 'flyer', 'vwide', 'vtall', 'poster', 'card'].map(i => SIZES.find(s => s.id === i))
+  const top = ['slides', 'portrait', 'story', 'a4', 'flyer', 'vwide', 'vtall', 'poster', 'card'].map(i => SIZES.find(s => s.id === i))
   const hits = q.trim() && [...findSizes(q.trim()).map(s => <Size key={s.id} s={s} />), ...docs.filter(t => `${t.name} document ${t.note}`.toLowerCase().includes(q.trim().toLowerCase())).map(t => <Doc key={t.name} t={t} />)]
   const at = { now: hits ? null : tab, go: k => { setTab(k); setQ('') } }
   const g = GROUPS.find(x => x[0] === tab)

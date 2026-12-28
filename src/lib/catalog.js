@@ -7,7 +7,7 @@ export const FONTS = ['Figtree', 'Bricolage Grotesque', 'Red Hat Display', 'Popp
 export const SIZES = [
   { id: 'square', name: 'Square post', w: 1080, h: 1080, group: 'Social' },
   { id: 'portrait', name: 'Instagram post', w: 1080, h: 1350, group: 'Social' },
-  { id: 'story', name: 'Story or reel', w: 1080, h: 1920, group: 'Social' },
+  { id: 'story', name: 'Instagram Story', also: 'reel', w: 1080, h: 1920, group: 'Social' },
   { id: 'thumb', name: 'YouTube thumbnail', w: 1280, h: 720, group: 'Social' },
   { id: 'banner', name: 'Profile banner', w: 1500, h: 500, group: 'Social' },
   { id: 'vwide', name: 'Wide video', w: 1920, h: 1080, group: 'Video' },

@@ -17,7 +17,7 @@ const Head = ({ children, to }) => <div className="row between sect"><h2>{childr
 const byOpened = l => [...l].sort((a, b) => (b.opened || b.updated) - (a.opened || a.updated))
 const live = p => (p.designs || []).filter(d => !d.trashed)
 
-const TILES = [['card'], ['slides'], ['portrait'], ['a4'], ['flyer'], ['vwide'], ['thumb'], ['vtall'], ['doc', 'Document'], ['poster'], ['photo', 'Photo editor'], ['layers', 'Split into layers'], ['custom', 'Custom size'], ['upload', 'Upload'], ['social', 'Social media'], ['video', 'Video'], ['board']]
+const TILES = [['card'], ['slides'], ['portrait'], ['story'], ['a4'], ['flyer'], ['vwide'], ['thumb'], ['vtall'], ['doc', 'Document'], ['poster'], ['photo', 'Photo editor'], ['layers', 'Split into layers'], ['custom', 'Custom size'], ['upload', 'Upload'], ['social', 'Social media'], ['video', 'Video'], ['board']]
 export function Start({ p }) {
   const [stars] = useStars(), recent = byOpened(live(p)), tpl = [...TEMPLATES].sort((a, b) => stars.includes(b.name) - stars.includes(a.name)).slice(0, 12)
   const tile = ([k, n]) => {

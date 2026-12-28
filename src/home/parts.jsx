@@ -14,8 +14,8 @@ export const typeOf = d => (d.kind === 'doc' ? 'Document' : sizeOf(d)?.name || `
 export const groupOf = d => (d.kind === 'doc' ? 'Documents' : sizeOf(d)?.group || 'Custom size')
 const has = (text, q) => q.toLowerCase().split(/\s+/).filter(Boolean).every(w => text.toLowerCase().includes(w))
 export const findDesigns = (list, q) => (list || []).filter(d => !d.trashed && has(`${d.title} ${typeOf(d)}`, q))
-export const findTemplates = q => TEMPLATES.filter(t => has(`${t.name} ${t.tags} ${t.sizeName}`, q))
-export const findSizes = q => SIZES.filter(s => has(`${s.name} ${s.group}`, q))
+export const findTemplates = q => TEMPLATES.filter(t => has(`${t.name} ${t.tags} ${t.sizeName} ${SIZES.find(s => s.id === t.size)?.also || ''}`, q))
+export const findSizes = q => SIZES.filter(s => has(`${s.name} ${s.also || ''} ${s.group}`, q))
 
 /* Small drawings for each kind of design. */
 const I = '#14241f', H = '#ff5a36', S = '#ffc23d', K = '#8cc7ff', L = '#7a9e3b', P = '#f3b8c4', W = '#fff'
@@ -27,6 +27,7 @@ const ART = {
   card: <>{box(16, 8, 42, 25, S)}{box(8, 17, 44, 27, I)}<circle cx="19" cy="30.500" r="5.500" fill={H} />{lines(29, 26, 17, W)}</>,
   slides: <>{box(6, 10, 52, 31, H)}{lines(12, 18, 17, W)}<circle cx="44" cy="25.500" r="8" fill={W} /><path d="M44 25.500V17.500A8 8 0 0 1 52 25.500Z" fill={I} />{box(24, 43, 16, 3, I, 1.500)}</>,
   portrait: <>{box(17, 4, 30, 44, P)}<circle cx="32" cy="20" r="9" fill={H} /><circle cx="32" cy="20" r="4" fill={W} />{lines(22, 36, 20, I, 2)}</>,
+  story: <>{box(20, 2, 24, 48, H, 4)}{box(23, 5, 8, 2, W, 1)}{box(33, 5, 8, 2, S, 1)}<circle cx="32" cy="22" r="8" fill={S} /><circle cx="32" cy="22" r="3.500" fill={I} />{lines(24, 39, 16, W, 2)}</>,
   square: <>{box(13, 7, 38, 38, P)}<circle cx="32" cy="22" r="9" fill={H} />{lines(20, 36, 24, I, 2)}</>,
   a4: <>{box(16, 4, 32, 44, K)}<path d="M48 4v13L35 4Z" fill={W} />{lines(21, 23, 22, I, 4)}</>,
   flyer: <>{box(16, 4, 32, 44, L)}<path d="M16 24L26 13L34 21L40 15L48 24V4H16Z" fill={S} />{lines(21, 30, 22, W, 3)}</>,

@@ -184,7 +184,7 @@ export function createLive({ db, userOf, mayEdit, keepVersion, wait = 800, maxWa
       if (r.aware.getStates().size) ws.send(pack(MSG.aware, e => enc.writeVarUint8Array(e, encodeAwarenessUpdate(r.aware, [...r.aware.getStates().keys()]))))
       early.splice(0).forEach(m => take(m))
       if (r.conns.size === 1) { r.told = 0; look(r) }
-    } catch (e) { console.error('Could not open a live document:', e); ws.close(CLOSE.broken) }
+    } catch (e) { console.error('Could not open a live document:', e); ws.close(1013) } // the database may be busy, so the browser tries again
   }
 
   /* Closes anyone who was logged out or lost access. */
