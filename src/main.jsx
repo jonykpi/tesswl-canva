@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import '@fontsource/figtree/400.css'; import '@fontsource/figtree/400-italic.css'; import '@fontsource/figtree/600.css'; import '@fontsource/figtree/700.css'
 import '@fontsource/bricolage-grotesque/400.css'; import '@fontsource/bricolage-grotesque/700.css'
 import '@fontsource/red-hat-display/400.css'; import '@fontsource/red-hat-display/400-italic.css'; import '@fontsource/red-hat-display/700.css'; import '@fontsource/red-hat-display/800.css'
+import '@fontsource/red-hat-text/400.css'; import '@fontsource/red-hat-text/700.css'
 import '@fontsource/poppins/400.css'; import '@fontsource/poppins/400-italic.css'; import '@fontsource/poppins/700.css'
 import '@fontsource/work-sans/400.css'; import '@fontsource/work-sans/400-italic.css'; import '@fontsource/work-sans/700.css'
 import '@fontsource/space-grotesk/400.css'; import '@fontsource/space-grotesk/700.css'

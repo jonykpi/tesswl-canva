@@ -1,4 +1,5 @@
 import { freeClips, walk, VideoClip, renderPage, toStatic, Player } from './render.js'
+import { fontCss } from './fonts.js'
 
 const save = (blob, name) => {
   const a = document.createElement('a')
@@ -58,7 +59,7 @@ export async function exportDesign(doc, title, { format, scale = 1, quality = .9
     for (const [i, p] of list.entries()) {
       const c = await toStatic(p, doc.width, doc.height, true)
       await holdPictures(c)
-      save(new Blob([safeSvg(c.toSVG())], { type: 'image/svg+xml' }), file(i, 'svg'))
+      save(new Blob([safeSvg(c.toSVG().replace(/<svg[^>]*>/, `$&<style>${await fontCss(c.getObjects())}</style>`))], { type: 'image/svg+xml' }), file(i, 'svg'))
       freeClips(c); c.dispose()
       progress((i + 1) / list.length)
     }

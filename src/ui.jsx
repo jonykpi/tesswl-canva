@@ -11,12 +11,12 @@ export function Modal({ title, onClose, children, wide, className = '' }) {
   </dialog>
 }
 export const Field = ({ label, children }) => <label className="field"><span>{label}</span>{children}</label>
-export function Num({ label, value, onChange, min, max, step = 1 }) {
+export function Num({ label, value, onChange, min, max, step = 1, list }) {
   const [t, setT] = useState(null), v = Math.round(value * 100) / 100
   const done = () => { if (t !== null && t !== '' && Number.isFinite(+t)) onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, +t))); setT(null) }
-  return <label className="num"><span>{label}</span><input type="number" step={step} value={t ?? v} onChange={e => setT(e.target.value)} onBlur={done} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur() }} /></label>
+  return <label className="num"><span>{label}</span><input type="number" list={list} step={step} value={t ?? v} onChange={e => setT(e.target.value)} onBlur={done} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur() }} /></label>
 }
-export const Slider = ({ label, value, onChange, min = 0, max = 100, step = 1 }) => <label className="slider"><span>{label}</span><output>{Math.round(value * 100) / 100}</output><input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(+e.target.value)} /></label>
+export const Slider = ({ label, value, onChange, min = 0, max = 100, step = 1 }) => <div className="slider"><span aria-hidden="true">{label}</span><Num label={label + ', number'} min={min} max={max} step={step} value={value} onChange={onChange} /><input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => onChange(+e.target.value)} /></div>
 export const hex = c => {
   if (typeof c !== 'string') return '#000000'
   if (/^#[0-9a-f]{6}$/i.test(c)) return c

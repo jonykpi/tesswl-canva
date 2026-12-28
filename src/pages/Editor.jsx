@@ -12,7 +12,8 @@ import { Modal } from '../ui.jsx'
 import { Pop } from '../home/parts.jsx'
 import { Details, Move } from '../home/dialogs.jsx'
 import Inspector, { docColors, EDIT, PAGE } from '../editor/Inspector.jsx'
-import { ColourPanel, ContextMenu, FloatBar, FontPanel, OrderRow, Toolbar, about, partsFor } from '../editor/Bar.jsx'
+import { EffectsPanel, FontPanel } from '../editor/TextTools.jsx'
+import { ColourPanel, ContextMenu, FloatBar, OrderRow, Toolbar, about, partsFor } from '../editor/Bar.jsx'
 import { GridView, PageStrip } from '../editor/Pages.jsx'
 import * as P from '../editor/Panels.jsx'
 import * as D from '../editor/Dialogs.jsx'
@@ -21,7 +22,8 @@ import '../editor/editor.css'
 
 const LEFT = { gone: 'This design is no longer open to you. It may have been deleted, or the owner turned editing off.', login: 'You are logged out. Log in again to keep working on this design.' }
 const TABS = [['templates', 'Templates', LayoutTemplate], ['elements', 'Elements', Shapes], ['text', 'Text', Type], ['brand', 'Brand', Palette], ['uploads', 'Uploads', ImagePlus], ['tools', 'Tools', PenTool], ['projects', 'Projects', FolderOpen], ['bulk', 'Bulk', Table2]]
-const NAMES = { ...Object.fromEntries(TABS.map(t => [t[0], t[1]])), comments: 'Comments', find: 'Find and replace', font: 'Font', colour: 'Colour', ...Object.fromEntries(Object.entries(EDIT).map(([k, v]) => [k, v[0]])) }
+const NAMES = { ...Object.fromEntries(TABS.map(t => [t[0], t[1]])), comments: 'Comments', find: 'Find and replace', font: 'Font', effects: 'Effects', ...Object.fromEntries(Object.entries(EDIT).map(([k, v]) => [k, v[0]])) }
+const TINT = ['colour', 'fxcolour', 'background'], SIDE = k => k in EDIT || k === 'font' || k === 'effects' || TINT.includes(k)
 const MODES = { edit: ['Editing', 'Make changes', Pencil], comment: ['Commenting', 'Leave feedback', MessageSquare], view: ['Viewing', 'Look only', Eye] }
 const stored = k => { try { return localStorage.getItem(k) } catch { return null } }
 const small = () => innerWidth <= 820
@@ -36,7 +38,7 @@ export default function Editor() {
 function EditorInner({ id }) {
   const { user, say } = useApp(), nav = useNavigate()
   const [, tick] = useReducer(n => n + 1, 0), [s, setS] = useState(null), [meta, setMeta] = useState(null), [title, setTitle] = useState(''), [tab, setTab] = useState(() => (small() ? null : 'elements')), [dlg, setDlg] = useState(null), [ups, setUps] = useState([]), [upKind, setUpKind] = useState(''), [upBusy, setUpBusy] = useState(false), [bgBusy, setBgBusy] = useState(false), [err, setErr] = useState(null)
-  const [mode, setMode] = useState('edit'), [wide, setWide] = useState(() => Math.min(560, Math.max(260, +stored('tessel-side') || 330))), [marks, setMarks] = useState({}), [strip, setStrip] = useState(true), [tl, setTl] = useState(null), [notes, setNotes] = useState(false), [grid, setGrid] = useState(false), [ctx, setCtx] = useState(null), [folders, setFolders] = useState([])
+  const [mode, setMode] = useState('edit'), [wide, setWide] = useState(() => Math.min(560, Math.max(260, +stored('tessel-side') || 330))), [marks, setMarks] = useState({}), [strip, setStrip] = useState(true), [tl, setTl] = useState(null), [notes, setNotes] = useState(false), [grid, setGrid] = useState(false), [ctx, setCtx] = useState(null), [folders, setFolders] = useState([]), [slot, setSlot] = useState(null)
   const el = useRef(), stage = useRef(), ref = useRef({ title: '', fit: true }), studio = useRef(), live = useRef(), files = useRef(), last = useRef('elements'), timer = useTimer(say)
 
   /* The server stores changes as they arrive. This makes sure everything so far is stored now. */
@@ -99,7 +101,7 @@ function EditorInner({ id }) {
       if (lock && !(c ? '=+-0sf' : 'pagedownpageup').includes(k)) return
       if (k === 's' && !c && timeline) { e.preventDefault(); return void s.splitClip().catch(say) }
       const f = c ? { z: () => (e.shiftKey ? s.redo() : s.undo()), y: () => s.redo(), c: () => s.copy(), x: () => s.copy().then(() => s.remove()), d: () => s.duplicate(), g: () => (e.shiftKey ? s.ungroup() : s.group()), a: () => s.selectAll(), s: saveNow, f: () => setTab('find'), '=': () => zoom(s.zoom * 1.2), '+': () => zoom(s.zoom * 1.2), '-': () => zoom(s.zoom / 1.2), 0: fit }[k]
-        : { delete: () => s.remove(), backspace: () => s.remove(), arrowleft: () => s.nudge(-step, 0), arrowright: () => s.nudge(step, 0), arrowup: () => s.nudge(0, -step), arrowdown: () => s.nudge(0, step), '[': () => s.order('down'), ']': () => s.order('up'), t: () => s.addText(), r: () => s.addShape('Square'), c: () => s.addShape('Circle'), l: () => s.addLine('line'), pagedown: () => s.goto(s.index + 1), pageup: () => s.goto(s.index - 1), escape: () => { s.setMode('select'); s.canvas.discardActiveObject(); s.canvas.requestRenderAll() } }[k]
+        : { delete: () => s.remove(), backspace: () => s.remove(), arrowleft: () => s.nudge(-step, 0), arrowright: () => s.nudge(step, 0), arrowup: () => s.nudge(0, -step), arrowdown: () => s.nudge(0, step), '[': () => s.order('down'), ']': () => s.order('up'), t: () => s.addText(), r: () => s.addShape('Square'), c: () => s.addShape('Circle'), l: () => s.addLine('line'), pagedown: () => s.goto(s.index + 1), pageup: () => s.goto(s.index - 1), escape: () => { if (s.look) return s.copyStyle(); s.setMode('select'); s.canvas.discardActiveObject(); s.canvas.requestRenderAll() } }[k]
       if (f && !(e.target.tagName === 'BUTTON' && k === 'backspace')) { e.preventDefault(); f() }
     }
     const paste = e => { if (lock || typing(e.target) || dlg || s.active?.isEditing) return; const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs, true) } else if (s.clip) s.paste(); else { const t = e.clipboardData?.getData('text/plain'); if (t) s.addText({ text: t.slice(0, 5000), size: .04 }) } }
@@ -130,7 +132,7 @@ function EditorInner({ id }) {
   if (err) return <div className="center"><div><p>{err}</p><Link className="btn" to="/">Go to your designs</Link></div></div>
 
   /* What the side panel shows. A settings panel gives way when its item is no longer selected. */
-  const isPart = tab && (tab in EDIT || tab === 'font' || tab === 'colour'), ok = s && (!isPart || partsFor(s).includes(tab)), shown = !tab ? null : ok ? tab : isPart ? last.current : tab
+  const isPart = tab && SIDE(tab), ok = s && (!isPart || partsFor(s).includes(tab)), shown = !tab ? null : ok ? tab : isPart ? last.current : tab
   if (tab && !isPart) last.current = tab
   const pane = k => { if (s && s.mode !== 'select' && !lock) s.setMode('select'); setTab(shown === k ? null : k) }
   const comment = () => setTab('comments'), closeSide = () => { setTab(isPart && shown === tab && !small() ? last.current : null) }
@@ -143,10 +145,11 @@ function EditorInner({ id }) {
   const print = () => { s.flush(); say('Getting the pages ready to print'); printDesign(s.doc).catch(say) }
   const viewLink = async () => { try { let l = (await api.get(`/designs/${id}/shares`)).find(x => x.role === 'view'); if (!l) { await api.post(`/designs/${id}/shares`, { role: 'view' }); l = (await api.get(`/designs/${id}/shares`)).find(x => x.role === 'view') } await save(); await navigator.clipboard.writeText(`${location.origin}/s/${l.token}`).then(() => say('View link copied. Anyone with it can look at this design.'), () => open('share')) } catch (e) { say(e) } }
   const drag = e => { const x0 = e.clientX, w0 = wide, el = e.currentTarget; el.setPointerCapture(e.pointerId); let w = w0; const mv = m => { w = Math.min(560, Math.max(260, w0 + m.clientX - x0)); setWide(w) }, up = () => { el.removeEventListener('pointermove', mv); try { localStorage.setItem('tessel-side', w) } catch { /* private window */ } }; el.addEventListener('pointermove', mv); el.addEventListener('lostpointercapture', up, { once: true }) }
+  const nameOf = k => (k === 'fxcolour' ? 'Effect colour' : k === 'background' ? 'Page colour' : k === 'colour' ? (about(s).text ? 'Text colour' : about(s).line ? 'Line colour' : 'Fill colour') : NAMES[k])
   const Mode = MODES[mode], CloudIcon = state === 'Saved' ? Cloud : state === 'Saving' ? CloudUpload : CloudAlert, mark = k => setMarks({ ...marks, [k]: !marks[k] })
   const panel = shown && s && <>
     {shown === 'templates' && <P.TemplatesPanel s={s} />}{shown === 'elements' && <P.ElementsPanel s={s} toUploads={k => { setUpKind(k); setTab('uploads') }} />}{shown === 'text' && <P.TextPanel s={s} />}{shown === 'uploads' && <P.UploadsPanel s={s} list={ups} setList={setUps} addFiles={addFiles} busy={upBusy} kind={upKind} setKind={setUpKind} />}{shown === 'tools' && <P.DrawPanel s={s} swatches={swatches} />}{shown === 'brand' && <P.BrandPanel s={s} />}{shown === 'projects' && <P.ProjectsPanel s={s} id={id} />}{shown === 'bulk' && <P.DataPanel s={s} />}{shown === 'find' && <P.DataPanel s={s} part="find" />}{shown === 'comments' && <P.CommentsPanel s={s} id={id} />}
-    {shown === 'font' && <FontPanel s={s} brand={user.brand} />}{shown === 'colour' && <ColourPanel s={s} swatches={swatches} />}{shown in EDIT && (s.active || PAGE.includes(shown)) && <>{shown === 'position' && !s.active.locked && <OrderRow s={s} />}<Inspector s={s} swatches={swatches} part={shown} />{shown === 'position' && <><h3>Layers</h3><P.LayersPanel s={s} /></>}</>}</>
+    {shown === 'font' && <FontPanel s={s} brand={user.brand} say={say} />}{shown === 'effects' && <EffectsPanel s={s} open={setTab} />}{TINT.includes(shown) && <ColourPanel key={shown + (s.active?.id || s.page.id)} s={s} kind={shown} swatches={swatches} brand={user.brand.colors} slot={slot} />}{shown in EDIT && (s.active || PAGE.includes(shown)) && <>{shown === 'position' && !s.active.locked && <OrderRow s={s} />}<Inspector s={s} swatches={swatches} part={shown} />{shown === 'position' && <><h3>Layers</h3><P.LayersPanel s={s} /></>}</>}</>
 
   return <div className={'editor' + (lock ? ' locked' : '') + (shown ? ' open' : '')}>
     <header className="ed-top bar"><Link className="icon" to="/" aria-label="Back to your designs" title="Home" onClick={leaveTo}><House size={20} /></Link>
@@ -168,7 +171,7 @@ function EditorInner({ id }) {
           <h2>Share this design</h2>{meta.mine ? <><button className="btn main full" onClick={x(viewLink)}><Link2 size={17} />Copy view link</button><button className="btn full" onClick={x(() => open('share'))}><Lock size={16} />Manage who can open it</button></> : <p className="hint">{meta.owner} owns this design and decides who can open it.</p>}
           <div className="acts4"><A icon={Dl} on={() => open('download')}>Download</A><A icon={Play} on={() => open('present')}>Present</A><A icon={Printer} on={print}>Print</A><A icon={Copy} on={copy}>Copy</A>{meta.mine && <A icon={FolderInput} on={() => more('move')}>Move</A>}<A icon={CalendarPlus} on={() => nav('/planner')}>Planner</A></div></> }}</Pop></>}</header>
     <nav className="rail" aria-label="Tools">{!lock && TABS.map(([k, n, I]) => <button key={k} aria-pressed={shown === k} onClick={() => pane(k)}><I size={21} />{n}</button>)}</nav>
-    {shown && <section className="panel" aria-label={NAMES[shown]} style={{ '--w': wide + 'px' }}><header><h2>{NAMES[shown]}</h2><B icon={X} label="Close panel" onClick={closeSide} /></header><div className="panel-in">{panel}</div>
+    {shown && <section className="panel" aria-label={nameOf(shown)} style={{ '--w': wide + 'px' }}><header><h2>{nameOf(shown)}</h2><span className="grow" /><span ref={setSlot} /><B icon={X} label="Close panel" onClick={closeSide} /></header><div className="panel-in">{panel}</div>
       <i className="grab" onPointerDown={drag} aria-hidden="true" /><button className="fold" aria-label="Hide panel" title="Hide panel" onClick={() => setTab(null)}><ChevronLeft size={16} /></button></section>}
     {!shown && !lock && <button className="fold shut" aria-label="Show panel" title="Show panel" onClick={() => setTab(last.current)}><ChevronRight size={16} /></button>}
     <div className="work">

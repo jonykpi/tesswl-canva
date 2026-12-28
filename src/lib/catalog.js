@@ -2,7 +2,7 @@
 
 import foundry from './foundry.js'
 
-export const FONTS = ['Figtree', 'Bricolage Grotesque', 'Red Hat Display', 'Poppins', 'Work Sans', 'Space Grotesk', 'Archivo Black', 'Bebas Neue', 'DM Serif Display', 'Playfair Display', 'Abril Fatface', 'Lora', 'IBM Plex Mono', 'Caveat', 'Pacifico']
+export const FONTS = ['Figtree', 'Bricolage Grotesque', 'Red Hat Display', 'Red Hat Text', 'Poppins', 'Work Sans', 'Space Grotesk', 'Archivo Black', 'Bebas Neue', 'DM Serif Display', 'Playfair Display', 'Abril Fatface', 'Lora', 'IBM Plex Mono', 'Caveat', 'Pacifico']
 
 export const SIZES = [
   { id: 'square', name: 'Square post', w: 1080, h: 1080, group: 'Social' },

@@ -1,14 +1,15 @@
 /* The toolbar above the page, the small bar beside a selected item, and the right-click menu. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActiveSelection, Group } from 'fabric'
-import { Bold, Italic, Underline, Strikethrough, CaseUpper, AlignLeft, AlignCenter, AlignRight, AlignJustify, List, MoveVertical, Blend, Copy, ClipboardPaste, CopyPlus, Trash2, Lock, Unlock, MoreHorizontal, ChevronsUp, ChevronsDown, ChevronUp, ChevronDown, Crop, Eraser, Layers, ImageUp, Group as Gr, Ungroup, Minus, Plus, MessageSquarePlus, FlipHorizontal2, FlipVertical2, Volume2, Clock3, Image as Pic } from 'lucide-react'
-import { isImage, isText, strokeOnly } from '../lib/studio.js'
-import { FONTS } from '../lib/catalog.js'
+import { PaintRoller, Copy, ClipboardPaste, CopyPlus, Trash2, Lock, Unlock, MoreHorizontal, ChevronsUp, ChevronsDown, ChevronUp, ChevronDown, Crop, Eraser, Layers, ImageUp, Group as Gr, Ungroup, MessageSquarePlus, FlipHorizontal2, FlipVertical2, Volume2, Clock3, Image as Pic } from 'lucide-react'
+import { effectColour, isImage, isText, strokeOnly } from '../lib/studio.js'
 import { Scissors } from 'lucide-react'
 import { VideoClip } from '../lib/render.js'
-import { Color, Num, Slider } from '../ui.jsx'
+import { Slider, hex } from '../ui.jsx'
 import { Pop } from '../home/parts.jsx'
 import { Fill } from './Inspector.jsx'
+import Colours from './Colours.jsx'
+import { ClearIcon, EffectButton, TextTools } from './TextTools.jsx'
 
 const kindOf = o => o?.meta?.kind
 export const about = (s, o = s.active) => {
@@ -21,7 +22,7 @@ export function partsFor(s) {
   const o = s.active
   if (!o) return ['motion', 'sound', 'background']
   const a = about(s, o)
-  return o.locked ? ['position'] : ['position', 'animate', a.text && 'font', a.text && 'effects', (a.text || (a.shape && !a.frame)) && 'colour', a.shape && !a.frame && 'border', a.img && 'edit', a.widget && 'data', a.group && 'colours'].filter(Boolean)
+  return o.locked ? ['position'] : ['position', 'animate', a.text && 'font', a.text && 'effects', a.text && effectColour(a.text) && 'fxcolour', (a.text || (a.shape && !a.frame)) && 'colour', a.shape && !a.frame && 'border', a.img && 'edit', a.widget && 'data', a.group && 'colours'].filter(Boolean)
 }
 
 const Ic = ({ icon: I, label, on, ...p }) => <button className="icon" title={label} aria-label={label} aria-pressed={on} {...p}><I size={18} /></button>
@@ -35,40 +36,29 @@ export function Toolbar({ s, part, open, openDialog, removeBg, split, busy }) {
     <Pop className="tb" label="Page timing" button={<><Clock3 size={17} />{(s.page.duration || 5).toFixed(1)} s</>} panel="menu set">{() => <><Slider label="Seconds on screen" min={.5} max={Math.max(30, Math.ceil(s.page.duration || 5))} step={.5} value={s.page.duration || 5} onChange={duration => s.setPage({ duration })} /><button className="btn full" onClick={() => s.setPage({ duration: s.page.duration }, true)}>Use on all pages</button></>}</Pop>
     <PartButton part={part} open={open} k="sound"><Volume2 size={17} />{s.audio ? 'Sound on' : 'Sound'}</PartButton></div>
   if (o.locked) return <div className="ctx" role="toolbar" aria-label="Selection"><button className="tb" onClick={() => s.toggleLock()}><Unlock size={17} />Unlock</button><PartButton part={part} open={open} k="position">Position</PartButton></div>
-  const t = a.text, st = t?.isEditing && t.selectionStart !== t.selectionEnd ? t.getSelectionStyles()[0] || {} : {}, v = k => st[k] ?? t[k]
-  const size = t && Math.round(v('fontSize') * t.scaleY * 10) / 10, setSize = n => s.set({ fontSize: Math.max(4, Math.min(2000, n)) / t.scaleY }, true), bold = t && (v('fontWeight') === 'bold' || +v('fontWeight') >= 600), ital = t && v('fontStyle') === 'italic', list = t && /^• /m.test(t.text)
-  const aligns = [['left', AlignLeft], ['center', AlignCenter], ['right', AlignRight], ['justify', AlignJustify]], ai = Math.max(0, aligns.findIndex(x => x[0] === t?.textAlign))
-  const colour = t ? v('fill') : a.line ? o.stroke : o.fill
+  const t = a.text, colour = a.line ? o.stroke : o.fill
   return <div className="ctx" role="toolbar" aria-label="Selection">
-    {t && <><button className="tb font" aria-pressed={part === 'font'} aria-label={'Font, ' + t.fontFamily} onClick={() => open('font')} style={{ fontFamily: t.fontFamily }}>{t.fontFamily}</button>
-      <span className="stepper"><button aria-label="Smaller text" onClick={() => setSize(size - 1)}><Minus size={15} /></button><Num label="Text size" min={4} max={2000} value={size} onChange={setSize} /><button aria-label="Larger text" onClick={() => setSize(size + 1)}><Plus size={15} /></button></span></>}
+    {t && <TextTools s={s} t={t} multi={a.multi} curve={a.curve} part={part} open={open} />}
     {a.img && <><PartButton part={part} open={open} k="edit">Edit</PartButton>{!a.frame && <button className="tb" onClick={() => openDialog('crop')}><Crop size={17} />Crop</button>}<button className="tb" disabled={busy} onClick={removeBg}><Eraser size={17} />{busy ? 'Working' : 'Remove background'}</button>{!a.frame && <button className="tb" disabled={busy} onClick={split}><Layers size={17} />Split</button>}</>}
     {o instanceof VideoClip && !a.multi && <button className="tb" onClick={() => openDialog('timeline')}><Scissors size={17} />Trim and split</button>}
     {a.widget && <PartButton part={part} open={open} k="data">{{ chart: 'Edit data', table: 'Edit table', qr: 'Edit link' }[kindOf(o)]}</PartButton>}
     {a.group && <PartButton part={part} open={open} k="colours">Colours</PartButton>}
-    {(t || (a.shape && !a.frame)) && <button className={t ? 'tb tx' : 'tb sq'} aria-pressed={part === 'colour'} aria-label={t ? 'Text colour' : a.line ? 'Line colour' : 'Fill colour'} title={t ? 'Text colour' : 'Colour'} onClick={() => open('colour')}>{t ? <>A<i style={{ background: swatch(colour) }} /></> : <i style={{ background: swatch(colour) }} />}</button>}
+    {a.shape && !a.frame && <button className="tb round" aria-pressed={part === 'colour'} aria-label={a.line ? 'Line colour' : 'Fill colour'} title={a.line ? 'Line colour' : 'Fill colour'} onClick={() => open('colour')}><i style={{ background: swatch(colour) }} /></button>}
     {a.shape && !a.frame && <PartButton part={part} open={open} k="border">{a.line ? 'Line style' : 'Border'}</PartButton>}
-    {t && <><Ic icon={Bold} label="Bold" on={bold} onClick={() => s.set({ fontWeight: bold ? 'normal' : 'bold' }, true)} /><Ic icon={Italic} label="Italic" on={ital} onClick={() => s.set({ fontStyle: ital ? 'normal' : 'italic' }, true)} /><Ic icon={Underline} label="Underline" on={!!v('underline')} onClick={() => s.set({ underline: !v('underline') }, true)} /><Ic icon={Strikethrough} label="Strikethrough" on={!!v('linethrough')} onClick={() => s.set({ linethrough: !v('linethrough') }, true)} />
-      {!a.multi && <Ic icon={CaseUpper} label="Upper case" onClick={() => s.set({ text: t.text === t.text.toUpperCase() ? t.text.toLowerCase() : t.text.toUpperCase() }, true)} />}
-      {!a.curve && <Ic icon={aligns[ai][1]} label={`Alignment: ${aligns[ai][0]}. Click for the next one`} onClick={() => s.set({ textAlign: aligns[(ai + 1) % 4][0] }, true)} />}
-      {!a.multi && !a.curve && <Ic icon={List} label="Bullet list" on={list} onClick={() => s.set({ text: t.text.split('\n').map(l => (list ? l.replace(/^• /, '') : '• ' + l)).join('\n'), textAlign: list ? t.textAlign : 'left' }, true)} />}
-      <Pop label="Spacing" title="Spacing" button={<MoveVertical size={18} />} panel="menu set">{() => <><Slider label="Letter spacing" min={-200} max={1000} step={10} value={t.charSpacing} onChange={charSpacing => s.set({ charSpacing })} /><Slider label="Line spacing" min={.5} max={4} step={.05} value={t.lineHeight} onChange={lineHeight => s.set({ lineHeight })} /></>}</Pop>
-      <PartButton part={part} open={open} k="effects">Effects</PartButton></>}
     {!a.multi && !t && <><Ic icon={FlipHorizontal2} label="Flip across" onClick={() => s.set({ flipX: !o.flipX }, true)} /><Ic icon={FlipVertical2} label="Flip down" onClick={() => s.set({ flipY: !o.flipY }, true)} /></>}
-    <i className="div" /><PartButton part={part} open={open} k="animate">Animate</PartButton><PartButton part={part} open={open} k="position">Position</PartButton>
-    <Pop label="Transparency" title="Transparency" button={<Blend size={18} />} panel="menu set">{() => <Slider label="Opacity" value={(a.items[0]?.opacity ?? 1) * 100} onChange={x => s.set({ opacity: x / 100 })} />}</Pop>
+    <Pop label="Transparency" title="Transparency" button={<ClearIcon />} panel="menu set">{() => <Slider label="Transparency" value={(a.items[0]?.opacity ?? 1) * 100} onChange={x => s.set({ opacity: x / 100 })} />}</Pop>
+    {t && <EffectButton t={t} part={part} open={open} />}<PartButton part={part} open={open} k="animate">Animate</PartButton><PartButton part={part} open={open} k="position">Position</PartButton>
+    {!a.multi && (t || a.shape) && <><i className="div" /><Ic icon={PaintRoller} label={s.look ? 'Now click an item to give it this look' : 'Copy style'} on={!!s.look} onClick={() => s.copyStyle()} /></>}
   </div>
 }
 
-export function FontPanel({ s, brand }) {
-  const [q, setQ] = useState(''), now = about(s).text?.fontFamily, mine = [...new Set([brand.heading, brand.body].filter(Boolean))], hit = f => f.toLowerCase().includes(q.toLowerCase())
-  const Row = ({ f }) => <button className="frow" aria-pressed={f === now} style={{ fontFamily: f }} onClick={() => s.setFont(f)}>{f}</button>
-  return <><input type="search" placeholder="Search fonts" aria-label="Search fonts" value={q} onChange={e => setQ(e.target.value)} />{mine.some(hit) && <><h3>Brand fonts</h3>{mine.filter(hit).map(f => <Row key={f} f={f} />)}</>}<h3>All fonts</h3>{FONTS.filter(hit).map(f => <Row key={f} f={f} />)}{!FONTS.some(hit) && <p className="empty">No font has that name.</p>}</>
-}
-export function ColourPanel({ s, swatches }) {
-  const o = s.active, a = about(s)
-  if (a.text) return <Color label="Text colour" value={a.text.isEditing ? a.text.getSelectionStyles()[0]?.fill ?? a.text.fill : a.text.fill} swatches={swatches} onChange={fill => s.set({ fill })} />
-  return a.line ? <Color label="Line colour" value={o.stroke} swatches={swatches} onChange={stroke => s.set({ stroke })} /> : <Fill label="Fill" value={o.fill} swatches={swatches} onChange={v => s.setFill(v)} />
+/* Colour of the text, its effect, a shape, a line or the page. Shapes and pages can also have a gradient. */
+export function ColourPanel({ s, kind, swatches, brand, slot }) {
+  const o = s.active, a = about(s), t = a.text, page = kind === 'background', fx = kind === 'fxcolour', st = t?.isEditing ? t.getSelectionStyles()[0]?.fill : null
+  const [title, value, put] = page ? ['Page colour', s.canvas.backgroundColor, v => s.background(v)] : fx ? ['Effect colour', effectColour(t), color => s.effect(t.effect.name, { color })] : t ? ['Text colour', st ?? t.fill, fill => s.set({ fill })] : a.line ? ['Line colour', o.stroke, stroke => s.set({ stroke })] : ['Fill colour', o.fill, v => s.setFill(v)]
+  const grad = page || (!t && !a.line), blend = !!value?.colorStops, clear = page && s.canvas.backgroundImage && <button className="btn full" onClick={() => s.backgroundImage(null)}>Remove background picture</button>
+  if (grad && blend) return <>{clear}<Fill label={title} value={value} swatches={swatches} onChange={put} /></>
+  return <Colours s={s} title={title} value={value} brand={brand} slot={slot} onChange={put}>{clear}{grad && <div className="tabs small"><button aria-pressed>Solid</button><button aria-pressed={false} onClick={() => put({ a: hex(value), b: '#FFC23D', angle: 90 })}>Gradient</button></div>}</Colours>
 }
 export const OrderRow = ({ s }) => <div className="two order">{[['up', 'Forward', ChevronUp], ['down', 'Backward', ChevronDown], ['front', 'To front', ChevronsUp], ['back', 'To back', ChevronsDown]].map(([k, n, I]) => <button key={k} className="btn" onClick={() => s.order(k)}><I size={16} />{n}</button>)}</div>
 

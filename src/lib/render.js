@@ -1,10 +1,12 @@
 /* Shared drawing code: custom fabric types, page rendering, widgets (charts, tables, QR), animation playback. */
-import { StaticCanvas, FabricImage, FabricObject, Textbox, FabricText, Rect, Circle, Path, Group, Gradient, classRegistry, filters, cache } from 'fabric'
+import { StaticCanvas, FabricImage, FabricObject, Textbox, FabricText, Rect, Circle, Path, Group, Gradient, classRegistry, filters } from 'fabric'
 import QRCode from 'qrcode'
 import { FRAMES, uid } from './catalog.js'
 import { CLIP, sourceAt } from './clips.js'
+import { loadFace } from './fonts.js'
+import './words.js'
 
-export const CUSTOM = ['id', 'name', 'locked', 'anim', 'animDelay', 'meta', 'adjust', 'effect', 'link', ...CLIP]
+export const CUSTOM = ['id', 'name', 'locked', 'anim', 'animDelay', 'meta', 'adjust', 'effect', 'caps', 'link', ...CLIP]
 FabricImage.ownDefaults.srcFromAttribute = true // keep upload URLs relative so designs survive a domain change
 Object.assign(FabricObject.ownDefaults, { cornerColor: '#ffffff', cornerStrokeColor: '#ff5a36', borderColor: '#ff5a36', cornerStyle: 'circle', cornerSize: 11, transparentCorners: false, borderScaleFactor: 1.6, padding: 0 })
 
@@ -61,12 +63,13 @@ export async function loadVideo(src, at = 0) {
 export const walk = (objs, fn) => objs?.forEach(o => { fn(o); const inner = o.objects || o._objects; if (inner) walk(inner, fn) })
 const ready = new Set()
 export async function ensureFonts(json) {
-  const need = new Set()
-  walk(json?.objects, o => { if (o.fontFamily) for (const w of ['normal', o.fontWeight || 'normal']) need.add(`${o.fontStyle === 'italic' ? 'italic ' : ''}${w} 24px "${o.fontFamily}"`) })
-  await Promise.all([...need].filter(f => !ready.has(f)).map(async f => {
-    try { await document.fonts.load(f); cache.clearFontCache(f.match(/"(.+)"/)[1]) } catch { /* fall back to a system font */ }
-    ready.add(f)
-  }))
+  const need = new Map()
+  walk(json?.objects, o => {
+    if (!o.fontFamily) return
+    const odd = [...new Set(o.text || '')].filter(c => c > '~').sort().join(''), kinds = [o, ...(Array.isArray(o.styles) ? o.styles.map(x => ({ ...o, ...x.style })) : [])]
+    for (const k of kinds) for (const w of ['normal', k.fontWeight || 'normal']) { const args = [k.fontFamily, w, k.fontStyle === 'italic', odd]; need.set(args.join('|'), args) }
+  })
+  await Promise.all([...need].filter(([k]) => !ready.has(k)).map(async ([k, args]) => { try { await loadFace(...args); ready.add(k) } catch { /* fall back to a system font, and try again next time */ } }))
 }
 
 /* `still` is for pictures: it shows the moment the first clip appears, and never loads the clips that come later. */

@@ -52,3 +52,4 @@ input[type=range]{width:100%;accent-color:var(--ink);margin:0}
 @media(max-width:820px){.doctools{flex-wrap:nowrap;overflow-x:auto}.doctools>*{flex:none}.tabletools{width:auto;flex-wrap:nowrap}.docbody.with{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.docside{max-height:34vh;border:0;border-bottom:1px solid var(--line)}.docscroll{padding:12px 10px}.paper .ProseMirror{padding:28px 22px;min-height:60vh}.paper .pagebreak{margin-left:-22px;margin-right:-22px}.auth{grid-template-columns:1fr}.auth-art{display:none}.cal button{min-height:60px}.cal em{font-size:0;height:6px;padding:0;width:100%}
 .ed-top{overflow-x:auto}.ed-top .icon{width:30px}.title{width:110px!important;flex:none}.state{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+label.sw.pick{display:block;overflow:visible;margin:0}

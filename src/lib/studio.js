@@ -10,8 +10,12 @@ export const isText = o => o instanceof FabricText
 export const isImage = o => o instanceof FabricImage && !(o instanceof VideoClip)
 /* Settings that can be changed on an item already on the canvas. Anything else rebuilds the item. */
 const DIRECT = new Set(['left', 'top', 'scaleX', 'scaleY', 'angle', 'flipX', 'flipY', 'skewX', 'skewY', 'opacity', 'visible', 'strokeWidth', 'name', 'meta', 'anim', 'animDelay', 'locked', 'effect', 'link', ...CLIP])
-const PAINT = new Set(['fill', 'stroke', 'backgroundColor', 'textBackgroundColor']), WORDS = new Set(['text', 'fontSize', 'textAlign', 'lineHeight', 'charSpacing', 'underline', 'linethrough', 'width', 'height'])
+const PAINT = new Set(['fill', 'stroke', 'backgroundColor', 'textBackgroundColor']), WORDS = new Set(['text', 'fontSize', 'textAlign', 'lineHeight', 'charSpacing', 'underline', 'linethrough', 'width', 'height', 'caps'])
 const direct = (o, d) => !d.del.length && Object.entries(d.set).every(([k, v]) => DIRECT.has(k) || (PAINT.has(k) && typeof v === 'string' && typeof o[k] === 'string') || (WORDS.has(k) && o instanceof Textbox))
+const MARK = /^(?:[•*+\-=>♥]|\d+\.) /, faint = (c, a) => `rgba(${[1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).join(',')},${a})`
+export const listOf = t => { const m = t.match(MARK)?.[0].trim(); return m && (/^\d/.test(m) ? '1.' : m) }
+/* Older shadows were always black, whatever colour was noted with them, so theirs is read from the shadow itself. */
+export const effectColour = o => { const e = o.effect; return !e || e.name === 'glitch' ? null : e.name === 'shadow' || e.name === 'lift' ? '#' + (o.shadow?.color.match(/\d+/g) || [0, 0, 0]).slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('').toUpperCase() : e.color }
 export const strokeOnly = o => o instanceof Line || (o instanceof Path && !o.fill)
 
 export class Studio {
@@ -34,6 +38,7 @@ export class Studio {
     for (const e of ['selection:created', 'selection:updated', 'selection:cleared', 'text:selection:changed', 'text:editing:entered']) c.on(e, () => this.emit())
     // Handles in Tessel's colours, with the turning handle underneath so the small bar has room above.
     for (const e of ['selection:created', 'selection:updated']) c.on(e, () => { const o = c.getActiveObject(); if (!o || o.dressed) return; o.dressed = true; o.set({ borderColor: '#ff5a36', cornerColor: '#fff', cornerStrokeColor: '#14241f', cornerStyle: 'circle', cornerSize: 11, transparentCorners: false, borderScaleFactor: 2 }); if (o.controls.mtr) o.controls = { ...o.controls, mtr: new Control({ ...o.controls.mtr, y: .5, offsetY: 30 }) }; o.setCoords(); c.requestRenderAll() })
+    c.on('mouse:up', () => { if (this.look) this.pasteStyle().catch(this.onError) })
     c.on('object:modified', () => { this.guides = []; this.commit(); this.endGesture() })
     // While others are here, they see an item move as it is dragged.
     for (const e of ['object:moving', 'object:scaling', 'object:rotating', 'object:resizing']) c.on(e, () => { if (this.others().length) this.stream(100) })
@@ -392,8 +397,48 @@ export class Studio {
       o.dirty = true; o.setCoords()
     }
     now ? this.commit() : this.commitSoon()
+    if ('fontWeight' in props || 'fontStyle' in props || 'fontFamily' in props) this.refont(props)
   }
-  async setFont(fontFamily) { await ensureFonts({ objects: [{ fontFamily, fontWeight: 'bold' }] }); this.set({ fontFamily }, true) }
+  /* A new style of a font may still be on its way. Measure and draw again once it is here. */
+  async refont(props) {
+    const os = this.selected.filter(isText)
+    await ensureFonts({ objects: os.map(o => ({ fontFamily: o.fontFamily, fontWeight: o.fontWeight, fontStyle: o.fontStyle, text: o.text, ...props })) })
+    if (this.dead) return
+    os.forEach(o => { o.initDimensions(); o.dirty = true; o.setCoords() }); this.canvas.requestRenderAll()
+  }
+  async setFont(fontFamily, fontWeight) {
+    const p = { fontFamily, ...(fontWeight && { fontWeight }) }
+    await ensureFonts({ objects: this.selected.filter(isText).map(o => ({ fontWeight: o.fontWeight, fontStyle: o.fontStyle, text: o.text, ...p })) }); this.set(p, true)
+  }
+  /* Puts a mark or number in front of each line, or takes it away again. */
+  list(mark) {
+    for (const o of this.selected.filter(isText)) {
+      const had = listOf(o.text), bare = o.text.split('\n').map(l => l.replace(MARK, '')), off = !mark || had === mark
+      o.set({ text: bare.map((l, i) => (off ? l : `${mark === '1.' ? i + 1 + '.' : mark} ${l}`)).join('\n'), ...(!off && o.textAlign === 'center' && { textAlign: 'left' }) }); o.initDimensions(); o.dirty = true; o.setCoords()
+    }
+    this.commit()
+  }
+  /* Copy style: remembers how an item looks, then gives that look to the next item chosen. */
+  copyStyle() {
+    if (this.look) this.look = null
+    else {
+      const o = this.active, words = isText(o), get = ks => Object.fromEntries(ks.map(k => [k, o[k]]))
+      this.look = { from: o, words, props: { ...get(['opacity', 'fill', 'stroke', 'strokeWidth', 'strokeDashArray', 'strokeLineCap']), ...(words && { ...get(['fontFamily', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'charSpacing', 'lineHeight', 'textAlign', 'caps', 'textBackgroundColor', 'paintFirst', 'shadow', 'effect']), fontSize: o.fontSize * o.scaleY }) } }
+    }
+    this.canvas.defaultCursor = this.canvas.hoverCursor = this.look ? 'copy' : null; this.canvas.defaultCursor ||= 'default'; this.canvas.hoverCursor ||= 'move'
+    this.emit()
+  }
+  async pasteStyle() {
+    const l = this.look, o = this.active
+    if (!l || !o || o === l.from || o.locked) return
+    this.copyStyle()
+    if (isText(o) !== l.words || isImage(o) || o instanceof Group || o instanceof VideoClip) { o.set({ opacity: l.props.opacity }); o.dirty = true; return this.commit() }
+    const p = { ...l.props }
+    if (l.words) { p.fontSize /= o.scaleY; p.effect &&= { ...p.effect }; p.shadow &&= new Shadow(p.shadow.toObject()); await ensureFonts({ objects: [{ ...p, text: o.text }] }); if (o.styles) o.styles = {} } else if (strokeOnly(o)) delete p.fill
+    if (p.fill?.colorStops) p.fill = new Gradient(p.fill.toObject())
+    o.set(p); if (l.words) o.initDimensions()
+    o.dirty = true; o.setCoords(); this.canvas.requestRenderAll(); this.commit()
+  }
   setFill(v) { this.set({ fill: v?.a ? new Gradient(linear(v.a, v.b, v.angle)) : v }) }
   recolor(from, to) {
     const go = o => { if (o.getObjects) o.getObjects().forEach(go); if (o.fill === from) o.set('fill', to); if (o.stroke === from) o.set('stroke', to); o.dirty = true }
@@ -401,18 +446,19 @@ export class Studio {
   }
   effect(name, k = {}) {
     for (const o of this.selected.filter(isText)) {
-      const color = k.color || o.effect?.color || '#FF5A36', amt = k.amount ?? o.effect?.amount ?? .5, s = o.fontSize
-      const orig = o.effect?.fill ?? o.fill
+      const dim = n => n === 'shadow' || n === 'lift', color = k.color || (dim(name) === dim(o.effect?.name) && effectColour(o)) || (dim(name) ? '#000000' : '#FF5A36'), amt = k.amount ?? o.effect?.amount ?? .5, s = o.fontSize
+      const orig = ['neon', 'hollow'].includes(o.effect?.name) ? o.effect.fill ?? o.fill : o.fill, own = Object.fromEntries(['round', 'alpha'].map(n => [n, k[n] ?? o.effect?.[n]]).filter(x => x[1] !== undefined))
       const p = { shadow: null, stroke: null, strokeWidth: 0, textBackgroundColor: '', fill: orig, paintFirst: 'fill' }
       const sh = (x, y, blur, c) => new Shadow({ offsetX: x, offsetY: y, blur, color: c })
-      if (name === 'shadow') p.shadow = sh(s * .1 * amt, s * .1 * amt, s * .08, 'rgba(0,0,0,.45)')
-      if (name === 'lift') p.shadow = sh(0, s * .08, s * .5 * amt, 'rgba(0,0,0,.5)')
+      if (name === 'shadow') p.shadow = sh(s * .1 * amt, s * .1 * amt, s * .08, faint(color, .45))
+      if (name === 'lift') p.shadow = sh(0, 0, s * .5 * amt, faint(color, .6))
       if (name === 'echo') p.shadow = sh(s * .16 * amt, s * .16 * amt, 0, color)
       if (name === 'neon') Object.assign(p, { shadow: sh(0, 0, s * .8 * amt, color), stroke: color, strokeWidth: s * .02, fill: '#FFFFFF' })
       if (name === 'hollow') Object.assign(p, { fill: 'rgba(0,0,0,0)', stroke: color, strokeWidth: Math.max(1, s * .06 * amt) })
       if (name === 'outline') Object.assign(p, { stroke: color, strokeWidth: s * .2 * amt, paintFirst: 'stroke' })
+      if (name === 'splice') Object.assign(p, { stroke: o.effect?.name === 'splice' && o.stroke || (typeof orig === 'string' ? orig : '#14241F'), strokeWidth: Math.max(1, s * .03) })
       if (name === 'highlight') p.textBackgroundColor = color
-      o.set({ ...p, effect: name ? { name, color, amount: amt, fill: orig } : null }); o.dirty = true
+      o.set({ ...p, effect: name ? { name, color, amount: amt, fill: orig, ...own } : null }); o.dirty = true
     }
     this.commitSoon()
   }
