@@ -1,6 +1,7 @@
 /* The editor engine. React reads from it and re-renders whenever `emit` fires. */
 import { Control, Canvas, ActiveSelection, Textbox, IText, FabricText, Path, Line, Group, FabricImage, PencilBrush, Shadow, Gradient, util, loadSVGFromURL, Rect, Point } from 'fabric'
 import { carry } from './fonts.js'
+import { bare, settle } from './words.js'
 import { CUSTOM, cue, walk, freeClips, freeVideo, ensureFonts, VideoClip, loadVideo, buildWidget, fillFrame, applyAdjust, linear, pageGradient, renderPage, thumbnail } from './render.js'
 import { CLIP, LONGEST, SHORTEST, cutAt, fixed, gaps, span } from './clips.js'
 import { SHAPES, GRAPHICS, FRAMES, uid } from './catalog.js'
@@ -88,6 +89,7 @@ export class Studio {
       c.getObjects().forEach(o => { o.id ||= uid(); if (o.locked) o.set(LOCK(true)) })
       this.made.clear(); this.late = false
       this.shown = { id, json }; this.base = this.toJSON()
+      walk(c.getObjects(), o => o.fontFamily && settle(o)) // after noting the base, so the next change also saves this
       this.setZoom(this.zoom)
       this.busy = false
       if (this.mode !== 'select') this.setMode(this.mode)
@@ -106,7 +108,7 @@ export class Studio {
   commit() {
     clearTimeout(this.timer); clearTimeout(this.beat); this.timer = this.beat = null; this.dirty = false
     if (this.busy || this.broken || this.shown?.id !== this.page.id) return
-    this.canvas.getObjects().forEach(o => { o.id ||= uid() }); walk(this.canvas.getObjects(), o => o.fontFamily && carry(o))
+    this.canvas.getObjects().forEach(o => { o.id ||= uid() }); walk(this.canvas.getObjects(), o => { if (o.fontFamily) { settle(o); carry(o) } })
     const next = this.toJSON(), d = diffJson(this.base, next)
     if (!d) return this.emit()
     if (!this.streamed) this.history.stopCapturing()
@@ -393,8 +395,8 @@ export class Studio {
   /* ---- changing ---- */
   set(props, now) {
     for (const o of this.selected) {
-      if (isText(o) && o.isEditing && o.selectionStart !== o.selectionEnd && Object.keys(props).every(k => ['fill', 'fontFamily', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'fontSize'].includes(k))) o.setSelectionStyles(props)
-      else { o.set(props); if (isText(o)) o.initDimensions() }
+      if (isText(o) && o.isEditing && o.selectionStart !== o.selectionEnd && o.selectionEnd - o.selectionStart < o._text.length && Object.keys(props).every(k => ['fill', 'fontFamily', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'fontSize'].includes(k))) o.setSelectionStyles(props)
+      else { if (isText(o)) bare(o, Object.keys(props)); o.set(props); if (isText(o)) o.initDimensions() }
       o.dirty = true; o.setCoords()
     }
     now ? this.commit() : this.commitSoon()
@@ -447,6 +449,7 @@ export class Studio {
   }
   effect(name, k = {}) {
     for (const o of this.selected.filter(isText)) {
+      settle(o)
       const dim = n => n === 'shadow' || n === 'lift', color = k.color || (dim(name) === dim(o.effect?.name) && effectColour(o)) || (dim(name) ? '#000000' : '#FF5A36'), amt = k.amount ?? o.effect?.amount ?? .5, s = o.fontSize
       const orig = ['neon', 'hollow'].includes(o.effect?.name) ? o.effect.fill ?? o.fill : o.fill, own = Object.fromEntries(['round', 'alpha'].map(n => [n, k[n] ?? o.effect?.[n]]).filter(x => x[1] !== undefined))
       const p = { shadow: null, stroke: null, strokeWidth: 0, textBackgroundColor: '', fill: orig, paintFirst: 'fill' }
