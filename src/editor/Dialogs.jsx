@@ -110,13 +110,15 @@ export async function splitLayers(s, o) {
   return out
 }
 
+/* A design that moves, or has clips or sound, plays through its pages. Slides without any wait for a click, and so does anything set to appear on one. */
+const playsItself = d => { const all = d.pages.flatMap(p => p.json.objects); return d.pages.length > 1 && !all.some(o => o.motion?.click) && (!!d.audio?.url || all.some(o => o.anim || o.motion || o.type === 'VideoClip')) }
 export function Present({ doc: whole, start: from = 0, onClose }) {
   const [doc] = useState(() => ({ ...whole, pages: whole.pages.filter((p, i) => !p.hidden || i === from) })), start = Math.max(0, doc.pages.indexOf(whole.pages[from]))
-  const { say } = useApp(), root = useRef(), cv = useRef(), st = useRef({ i: start, prev: -1, t0: 0 }), [i, setI] = useState(start), [auto, setAuto] = useState(false), [notes, setNotes] = useState(false), [secs, setSecs] = useState(0), autoRef = useRef(false), pl = useRef(), audio = useRef()
+  const { say } = useApp(), root = useRef(), cv = useRef(), st = useRef({ i: start, prev: -1, t0: 0 }), [i, setI] = useState(start), [auto, setAuto] = useState(() => playsItself(doc)), [notes, setNotes] = useState(false), [secs, setSecs] = useState(0), autoRef = useRef(false), pl = useRef(), audio = useRef()
   autoRef.current = auto
   const go = n => { const c = st.current; if (!pl.current || n < 0 || n >= doc.pages.length || n === c.i) return; st.current = { prev: c.i, i: n, t0: performance.now() }; pl.current.enter(n); setI(n) }
   /* The next thing waiting for a click, or else the next page. */
-  const next = () => { if (!pl.current?.reveal(st.current.i)) go(st.current.i + 1) }
+  const next = () => { if (!pl.current?.clicks || !pl.current.reveal(st.current.i)) go(st.current.i + 1) }
   useEffect(() => {
     let raf, dead, t = Date.now()
     const clock = setInterval(() => setSecs(Math.floor((Date.now() - t) / 1000)), 1000)
@@ -137,5 +139,5 @@ export function Present({ doc: whole, start: from = 0, onClose }) {
   const key = e => { e.stopPropagation(); if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); next() } if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) go(st.current.i - 1); if (e.key === 'Escape') onClose(); if (e.key === 'n') setNotes(v => !v) }
   return <div className="present" ref={root} tabIndex={-1} onKeyDown={key} role="dialog" aria-label="Presentation"><canvas ref={cv} onClick={next} aria-label={`Page ${i + 1}`} />
     {notes && <div className="pnotes">{doc.pages[i].notes || 'No notes on this page.'}</div>}
-    <div className="pbar"><button className="icon" onClick={() => go(i - 1)} disabled={!i} aria-label="Previous page"><ChevronLeft /></button><span>{i + 1} / {doc.pages.length}</span><button className="icon" onClick={() => go(i + 1)} disabled={i === doc.pages.length - 1} aria-label="Next page"><ChevronRight /></button><button className="icon" onClick={() => setAuto(!auto)} aria-label={auto ? 'Pause' : 'Play automatically'}>{auto ? <Pause size={18} /> : <Play size={18} />}</button><button className="icon" aria-pressed={notes} onClick={() => setNotes(!notes)} aria-label="Notes"><NotebookText size={18} /></button><span>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span><button className="icon" onClick={() => root.current.requestFullscreen?.().catch(() => {})} aria-label="Full screen"><Maximize size={17} /></button><button className="icon" onClick={onClose} aria-label="Stop presenting"><X size={18} /></button></div></div>
+    <div className="pbar"><button className="icon" onClick={() => go(i - 1)} disabled={!i} aria-label="Previous page"><ChevronLeft /></button><span>{i + 1} / {doc.pages.length}</span><button className="icon" onClick={() => go(i + 1)} disabled={i === doc.pages.length - 1} aria-label="Next page"><ChevronRight /></button><button className="autoplay" onClick={() => { if (!auto && i === doc.pages.length - 1) go(0); setAuto(!auto) }} title={auto ? 'Pages change by themselves. Press to change them by clicking' : 'Pages change when you click. Press to play them by themselves'}>{auto ? <Pause size={17} /> : <Play size={17} />}{auto ? 'Pause' : 'Play all'}</button><button className="icon" aria-pressed={notes} onClick={() => setNotes(!notes)} aria-label="Notes"><NotebookText size={18} /></button><span>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span><button className="icon" onClick={() => root.current.requestFullscreen?.().catch(() => {})} aria-label="Full screen"><Maximize size={17} /></button><button className="icon" onClick={onClose} aria-label="Stop presenting"><X size={18} /></button></div></div>
 }
