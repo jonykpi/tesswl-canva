@@ -1,12 +1,14 @@
 /* Shared drawing code: custom fabric types, page rendering, widgets (charts, tables, QR), animation playback. */
-import { StaticCanvas, FabricImage, FabricObject, Textbox, FabricText, Rect, Circle, Path, Group, Gradient, classRegistry, filters } from 'fabric'
+import { StaticCanvas, FabricImage, FabricObject, FabricText, Rect, Circle, Path, Group, Gradient, classRegistry } from 'fabric'
 import QRCode from 'qrcode'
 import { FRAMES, uid } from './catalog.js'
 import { CLIP, sourceAt } from './clips.js'
 import { addFaces, faceKey, loadFace } from './fonts.js'
 import './words.js'
+import { direct, moves } from './motion.js'
+import './photo.js'
 
-export const CUSTOM = ['id', 'name', 'locked', 'anim', 'animDelay', 'meta', 'adjust', 'effect', 'caps', 'fontSrc', 'link', ...CLIP]
+export const CUSTOM = ['id', 'name', 'locked', 'anim', 'animDelay', 'motion', 'meta', 'adjust', 'deco', 'effect', 'caps', 'fontSrc', 'link', ...CLIP]
 FabricImage.ownDefaults.srcFromAttribute = true // keep upload URLs relative so designs survive a domain change
 Object.assign(FabricObject.ownDefaults, { cornerColor: '#ffffff', cornerStrokeColor: '#ff5a36', borderColor: '#ff5a36', cornerStyle: 'circle', cornerSize: 11, transparentCorners: false, borderScaleFactor: 1.6, padding: 0 })
 
@@ -163,39 +165,15 @@ export async function fillFrame(frame, url) {
   const cw = w / s, ch = h / s
   const clip = new Path(FRAMES[frame.meta.shape], { originX: 'center', originY: 'center', left: 0, top: 0, strokeWidth: 0 })
   clip.set({ scaleX: cw / clip.width, scaleY: ch / clip.height })
-  img.set({ cropX: (img.width - cw) / 2, cropY: (img.height - ch) / 2, width: cw, height: ch, scaleX: s, scaleY: s, angle: frame.angle, clipPath: clip, id: frame.id, meta: frame.meta, strokeWidth: 0, anim: frame.anim })
+  img.set({ cropX: (img.width - cw) / 2, cropY: (img.height - ch) / 2, width: cw, height: ch, scaleX: s, scaleY: s, angle: frame.angle, clipPath: clip, id: frame.id, meta: frame.meta, strokeWidth: 0, anim: frame.anim, animDelay: frame.animDelay, motion: frame.motion, opacity: frame.opacity })
   img.setPositionByOrigin(frame.getCenterPoint(), 'center', 'center')
   img.setCoords()
   return img
 }
 
-export const LOOKS = {
-  None: {}, Warm: { temp: .12, saturation: .15, contrast: .05 }, Cool: { temp: -.12, contrast: .05 }, Mono: { gray: 1, contrast: .1 }, Faded: { contrast: -.2, brightness: .08, saturation: -.25 },
-  Punch: { contrast: .22, saturation: .35 }, Dusk: { brightness: -.1, temp: .08, saturation: -.15, contrast: .12 }, Antique: { sepia: 1, contrast: -.05 }, Grainy: { gray: 1, noise: 60, contrast: .2 }
-}
-export function applyAdjust(img, a = {}) {
-  const f = []
-  if (a.gray) f.push(new filters.Grayscale())
-  if (a.sepia) f.push(new filters.Sepia())
-  if (a.brightness) f.push(new filters.Brightness({ brightness: a.brightness }))
-  if (a.contrast) f.push(new filters.Contrast({ contrast: a.contrast }))
-  if (a.saturation) f.push(new filters.Saturation({ saturation: a.saturation }))
-  if (a.hue) f.push(new filters.HueRotation({ rotation: a.hue }))
-  if (a.temp) f.push(new filters.BlendColor({ color: a.temp > 0 ? '#ff8a1f' : '#1f7bff', mode: 'tint', alpha: Math.abs(a.temp) }))
-  if (a.blur) f.push(new filters.Blur({ blur: a.blur }))
-  if (a.noise) f.push(new filters.Noise({ noise: a.noise }))
-  if (a.pixel > 1) f.push(new filters.Pixelate({ blocksize: a.pixel }))
-  img.adjust = a
-  img.filters = f
-  img.applyFilters()
-  img.dirty = true
-}
-
 /* ---- playback ---- */
-export const ANIMS = { '': 'None', fade: 'Fade', rise: 'Rise', drop: 'Drop', slideR: 'Slide right', slideL: 'Slide left', pop: 'Pop', zoom: 'Zoom', spin: 'Spin in', type: 'Typewriter', pulse: 'Pulse (loops)', float: 'Float (loops)' }
 export const TRANSITIONS = { none: 'None', fade: 'Fade', slide: 'Slide', wipe: 'Wipe', zoom: 'Zoom' }
 const easeOut = t => 1 - (1 - t) ** 3
-const back = t => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2
 
 export class Player {
   static async create(doc, maxSide = 1920, only) {
@@ -208,37 +186,27 @@ export class Player {
       const c = await toStatic(pg, doc.width, doc.height)
       c.setDimensions({ width: p.w, height: p.h })
       c.setZoom(p.w / doc.width)
-      const items = c.getObjects().filter(o => o.anim).map(o => ({ o, base: { left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity }, center: o.getCenterPoint(), text: o.text, width: o.width }))
-      const clips = c.getObjects().filter(o => o instanceof VideoClip)
-      return { c, items, clips, duration: pg.duration || 5, transition: pg.transition || 'none' }
+      const page = { c, clips: c.getObjects().filter(o => o instanceof VideoClip), duration: pg.duration || 5, transition: pg.transition || 'none', shown: new Map() }
+      page.items = c.getObjects().filter(moves).map((o, i) => direct(o, i, doc, m => {
+        const at = { t: page.t || 0, T: page.duration, ends: !p.manual }
+        return p.clicks && m.click ? { ...at, start: page.shown.get(o) ?? Infinity } : at
+      }, o instanceof VideoClip))
+      return page
     }))
     return p
   }
   get total() { return this.pages.reduce((a, p) => a + p.duration, 0) }
-  enter(i) { this.pages.forEach((p, j) => p.clips.forEach(o => { const v = o.getElement(); v.pause(); if (i === j) v.currentTime = o.clipIn || .001 })) }
+  /* With `clicks` on, items set to appear on a click wait for it. Says whether one was still waiting. */
+  reveal(i) { const p = this.pages[i], n = p.items.find(x => x.m.click && !p.shown.has(x.o)); if (n) p.shown.set(n.o, p.t || 0); return !!n }
+  enter(i) { this.pages[i].shown.clear(); this.pages.forEach((p, j) => p.clips.forEach(o => { const v = o.getElement(); v.pause(); if (i === j) v.currentTime = o.clipIn || .001 })) }
   /* Waits until every clip shows exactly the frame for time t. Used where speed does not matter but accuracy does. */
   async settle(i, t) { const p = this.pages[i]; for (let n = 0; n < 2; n++) { p.clips.forEach(o => cue(o, t, p.duration, false)); await Promise.all(p.clips.map(o => seeked(o.getElement()))) } }
   frame(i, t) {
-    const { c, items, clips, duration } = this.pages[i]
+    const page = this.pages[i], { c, clips, duration } = page
     if (!this.still) clips.forEach(o => cue(o, t, duration, true))
-    for (const { o, base, center, text, width } of items) {
-      const p = Math.min(1, Math.max(0, (t - (o.clipStart || 0) - (o.animDelay || 0)) / .8)), e = easeOut(p)
-      const D = this.doc
-      o.set(base)
-      const around = (k, da = 0) => { o.set({ scaleX: base.scaleX * k, scaleY: base.scaleY * k, angle: base.angle + da }); o.setPositionByOrigin(center, 'center', 'center') }
-      if (['fade', 'rise', 'drop', 'slideR', 'slideL', 'zoom', 'spin', 'pop'].includes(o.anim)) o.opacity = base.opacity * Math.min(1, p * 1.6)
-      if (o.anim === 'rise') o.top = base.top + (1 - e) * D.height * .09
-      if (o.anim === 'drop') o.top = base.top - (1 - e) * D.height * .09
-      if (o.anim === 'slideR') o.left = base.left - (1 - e) * D.width * .14
-      if (o.anim === 'slideL') o.left = base.left + (1 - e) * D.width * .14
-      if (o.anim === 'pop') around(Math.max(.01, back(p)))
-      if (o.anim === 'zoom') around(1.35 - .35 * e)
-      if (o.anim === 'spin') around(.6 + .4 * e, (1 - e) * -120)
-      if (o.anim === 'pulse') around(1 + .05 * Math.sin(t * 4))
-      if (o.anim === 'float') o.top = base.top + Math.sin(t * 2) * D.height * .012
-      if (o.anim === 'type' && text) { o.set('text', text.slice(0, Math.ceil(text.length * Math.min(1, Math.max(0, t - (o.animDelay || 0)) / Math.max(.8, text.length * .04))))); if (o instanceof Textbox) o.set('width', width) }
-      o.dirty = true
-    }
+    page.t = t
+    // Pictures of moving items are large, so only the pages in use keep theirs.
+    if (this.on !== i) { this.pages.forEach((p, j) => j !== i && j !== this.on && p.items.forEach(x => x.drop())); this.on = i }
     c.renderAll()
     return c.getElement()
   }

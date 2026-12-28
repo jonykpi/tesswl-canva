@@ -14,6 +14,8 @@ import { Modal } from '../ui.jsx'
 import { Pop } from '../home/parts.jsx'
 import { Details, Move } from '../home/dialogs.jsx'
 import Inspector, { docColors, EDIT, PAGE } from '../editor/Inspector.jsx'
+import { AnimatePanel, PageMotion } from '../editor/Motion.jsx'
+import { CropDialog, EditPanel, EraseDialog } from '../editor/PhotoTools.jsx'
 import { EffectsPanel, FontPanel } from '../editor/TextTools.jsx'
 import { ColourPanel, ContextMenu, FloatBar, OrderRow, Toolbar, about, partsFor } from '../editor/Bar.jsx'
 import { GridView, PageStrip } from '../editor/Pages.jsx'
@@ -97,11 +99,12 @@ function EditorInner({ id }) {
     if (names.length && s?.active && about(s).text) { setTab('font'); await s.refont({}) }
   }
   const addFiles = async (every, at) => {
-    const files = every.filter(f => !isFont(f)); if (files.length < every.length) await addFonts(every.filter(isFont))
+    const made = [], files = every.filter(f => !isFont(f)); if (files.length < every.length) await addFonts(every.filter(isFont))
     if (!files.length) return
     setUpBusy(true)
-    for (const f of files) try { const u = await upload(f); setUps(l => [u, ...l]); if (at) await s.addMedia(u, at === true ? undefined : at) } catch (e) { say(e) }
+    for (const f of files) try { const u = await upload(f); made.push(u); setUps(l => [u, ...l]); if (at) await s.addMedia(u, at === true ? undefined : at) } catch (e) { say(e) }
     setUpBusy(false)
+    return made
   }
   useEffect(() => {
     if (!s) return
@@ -113,7 +116,7 @@ function EditorInner({ id }) {
       if (lock && !(c ? '=+-0sf' : 'pagedownpageup').includes(k)) return
       if (k === 's' && !c && timeline) { e.preventDefault(); return void s.splitClip().catch(say) }
       const f = c ? { z: () => (e.shiftKey ? s.redo() : s.undo()), y: () => s.redo(), c: () => s.copy(), x: () => s.copy().then(() => s.remove()), d: () => s.duplicate(), g: () => (e.shiftKey ? s.ungroup() : s.group()), a: () => s.selectAll(), s: saveNow, f: () => setTab('find'), '=': () => zoom(s.zoom * 1.2), '+': () => zoom(s.zoom * 1.2), '-': () => zoom(s.zoom / 1.2), 0: fit }[k]
-        : { delete: () => s.remove(), backspace: () => s.remove(), arrowleft: () => s.nudge(-step, 0), arrowright: () => s.nudge(step, 0), arrowup: () => s.nudge(0, -step), arrowdown: () => s.nudge(0, step), '[': () => s.order('down'), ']': () => s.order('up'), t: () => s.addText(), r: () => s.addShape('Square'), c: () => s.addShape('Circle'), l: () => s.addLine('line'), pagedown: () => s.goto(s.index + 1), pageup: () => s.goto(s.index - 1), escape: () => { if (s.look) return s.copyStyle(); s.setMode('select'); s.canvas.discardActiveObject(); s.canvas.requestRenderAll() } }[k]
+        : { delete: () => s.remove(), backspace: () => s.remove(), arrowleft: () => s.nudge(-step, 0), arrowright: () => s.nudge(step, 0), arrowup: () => s.nudge(0, -step), arrowdown: () => s.nudge(0, step), '[': () => s.order('down'), ']': () => s.order('up'), t: () => s.addText(), r: () => s.addShape('Square'), c: () => s.addShape('Circle'), l: () => s.addLine('line'), pagedown: () => s.goto(s.index + 1), pageup: () => s.goto(s.index - 1), escape: () => { if (s.recording) return s.record(false); if (s.look) return s.copyStyle(); s.setMode('select'); s.canvas.discardActiveObject(); s.canvas.requestRenderAll() } }[k]
       if (f && !(e.target.tagName === 'BUTTON' && k === 'backspace')) { e.preventDefault(); f() }
     }
     const paste = e => { if (lock || typing(e.target) || dlg || s.active?.isEditing) return; const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs, true) } else if (s.clip) s.paste(); else { const t = e.clipboardData?.getData('text/plain'); if (t) s.addText({ text: t.slice(0, 5000), size: .04 }) } }
@@ -130,7 +133,7 @@ function EditorInner({ id }) {
     if (e.dataTransfer.files.length) return addFiles([...e.dataTransfer.files], at)
     if (raw) { const d = JSON.parse(raw); d.kind === 'media' ? s.addMedia(d.u, at).catch(say) : d.kind === 'frame' ? s.addFrame(d.n, at) : s.addShape(d.n, undefined, at) }
   }
-  const removeBg = async () => { const o = s.active; setBgBusy(true); try { const u = await D.removeBackground(o); setUps(l => [u, ...l]); if (s.canvas.getObjects().includes(o)) o.meta?.kind === 'frame' ? await s.fill(o, u.url) : await s.replaceSource(o, u.url) } catch (e) { say(e) } setBgBusy(false) }
+  const removeBg = async () => { const o = s.active; setBgBusy(true); try { const u = await D.removeBackground(o); setUps(l => [u, ...l]); await s.replaceSource(o, u.url) } catch (e) { say(e) } setBgBusy(false) }
   const split = async () => { setBgBusy(true); try { const r = await D.splitLayers(s, s.active); setUps(l => [...r.map(x => x.up), ...l]); setTab('position'); say(`Split into ${r.length} pieces and a backdrop`) } catch (e) { say(e) } setBgBusy(false) }
   /* Arriving from "Edit a photo" or "Split a picture": select the picture, then do what was asked. */
   const start = useLocation().state?.start
@@ -139,6 +142,7 @@ function EditorInner({ id }) {
     nav('.', { replace: true, state: null })
     s.queue.then(() => { const o = s.canvas.getObjects()[0]; if (!o || s.dead) return; s.canvas.setActiveObject(o); s.canvas.requestRenderAll(); if (start === 'split') split() })
   }, [s])
+  const addUp = u => setUps(l => [u, ...l])
   const open = d => { if (d === 'timeline') return setTl(true); s.pause(); s.flush(); setDlg(d) }
   const swatches = s ? [...new Set([...(user.brand.colors || []), ...docColors(s)])].slice(0, 20) : []
   if (err) return <div className="center"><div><p>{err}</p><Link className="btn" to="/">Go to your designs</Link></div></div>
@@ -161,7 +165,7 @@ function EditorInner({ id }) {
   const Mode = MODES[mode], CloudIcon = state === 'Saved' ? Cloud : state === 'Saving' ? CloudUpload : CloudAlert, mark = k => setMarks({ ...marks, [k]: !marks[k] })
   const panel = shown && s && <>
     {shown === 'templates' && <P.TemplatesPanel s={s} />}{shown === 'elements' && <P.ElementsPanel s={s} toUploads={k => { setUpKind(k); setTab('uploads') }} />}{shown === 'text' && <P.TextPanel s={s} />}{shown === 'uploads' && <P.UploadsPanel s={s} list={ups} setList={setUps} addFiles={addFiles} busy={upBusy} kind={upKind} setKind={setUpKind} />}{shown === 'tools' && <P.DrawPanel s={s} swatches={swatches} />}{shown === 'brand' && <P.BrandPanel s={s} />}{shown === 'projects' && <P.ProjectsPanel s={s} id={id} />}{shown === 'bulk' && <P.DataPanel s={s} />}{shown === 'find' && <P.DataPanel s={s} part="find" />}{shown === 'comments' && <P.CommentsPanel s={s} id={id} />}
-    {shown === 'font' && <FontPanel s={s} brand={user.brand} say={say} ups={ups} setUps={setUps} addFonts={addFonts} busy={upBusy} />}{shown === 'effects' && <EffectsPanel s={s} open={setTab} />}{TINT.includes(shown) && <ColourPanel key={shown + (s.active?.id || s.page.id)} s={s} kind={shown} swatches={swatches} brand={user.brand.colors} slot={slot} />}{shown in EDIT && (s.active || PAGE.includes(shown)) && <>{shown === 'position' && !s.active.locked && <OrderRow s={s} />}<Inspector s={s} swatches={swatches} part={shown} />{shown === 'position' && <><h3>Layers</h3><P.LayersPanel s={s} /></>}</>}</>
+    {shown === 'font' && <FontPanel s={s} brand={user.brand} say={say} ups={ups} setUps={setUps} addFonts={addFonts} busy={upBusy} />}{shown === 'effects' && <EffectsPanel s={s} open={setTab} />}{TINT.includes(shown) && <ColourPanel key={shown + (s.active?.id || s.page.id)} s={s} kind={shown} swatches={swatches} brand={user.brand.colors} slot={slot} />}{shown in EDIT && (s.active || PAGE.includes(shown)) && <>{shown === 'position' ? <PositionPanel s={s} swatches={swatches} /> : shown === 'animate' ? <AnimatePanel s={s} page={() => { s.canvas.discardActiveObject(); s.canvas.requestRenderAll(); setTab('motion') }} /> : shown === 'motion' ? <PageMotion s={s} /> : shown === 'edit' ? <EditPanel key={s.active.id} {...{ s, removeBg, split, say, addUp }} busy={bgBusy} openDialog={open} open={setTab} /> : <Inspector s={s} swatches={swatches} part={shown} />}</>}</>
 
   return <div className={'editor' + (lock ? ' locked' : '') + (shown ? ' open' : '')}>
     <header className="ed-top bar"><Link className="icon" to="/" aria-label="Back to your designs" title="Home" onClick={leaveTo}><House size={20} /></Link>
@@ -187,7 +191,7 @@ function EditorInner({ id }) {
       <i className="grab" onPointerDown={drag} aria-hidden="true" /><button className="fold" aria-label="Hide panel" title="Hide panel" onClick={() => setTab(null)}><ChevronLeft size={16} /></button></section>}
     {!shown && !lock && <button className="fold shut" aria-label="Show panel" title="Show panel" onClick={() => setTab(last.current)}><ChevronRight size={16} /></button>}
     <div className="work">
-      {s && !lock && !grid && <div className="ctxwrap"><Toolbar s={s} part={shown} open={k => setTab(shown === k ? last.current : k)} openDialog={open} removeBg={removeBg} split={split} busy={bgBusy} /></div>}
+      {s && !lock && !grid && <div className="ctxwrap"><Toolbar s={s} part={shown} open={k => setTab(shown === k ? last.current : k)} openDialog={open} removeBg={removeBg} busy={bgBusy} {...{ ups, addFiles, swatches }} /></div>}
       <div className={'stage' + (grid ? ' off' : '')} ref={stage} onContextMenu={e => e.preventDefault()} onDragOver={e => e.preventDefault()} onDrop={drop} onMouseDown={e => { if (s && (e.target === stage.current || e.target.className === 'mat')) { s.canvas.discardActiveObject(); s.canvas.requestRenderAll() } }}><div className="mat"><div className="sheet"><canvas ref={el} />
         {s && <>{marks.grid && <div className="gridlines" style={{ backgroundSize: `${s.unit * s.zoom / 12}px ${s.unit * s.zoom / 12}px` }} />}{marks.margins && <div className="margins" style={{ inset: s.unit * s.zoom * .06 }} />}{marks.rulers && <Rulers s={s} />}{!lock && <FloatBar s={s} comment={comment} stage={stage} />}<Peers s={s} stage={stage} /></>}</div></div></div>
       {s && grid && <GridView s={s} locked={lock} onOpen={() => setGrid(false)} openTab={setTab} />}
@@ -201,11 +205,16 @@ function EditorInner({ id }) {
         <B icon={LayoutGrid} label="Grid view" aria-pressed={grid} onClick={() => { s.flush(); setGrid(!grid) }} /><B icon={Maximize} label="Full screen" onClick={() => open('present')} /><B icon={CircleQuestionMark} label="Keyboard shortcuts" onClick={() => open('keys')} /></>}</footer></div>
     {ctx && <ContextMenu s={s} at={ctx} onClose={() => setCtx(null)} comment={comment} />}
     <input ref={files} type="file" hidden multiple accept="image/*,video/mp4,video/webm,audio/*" onChange={e => { const f = [...e.target.files]; e.target.value = ''; setTab('uploads'); setUpKind(''); addFiles(f) }} />
-    {dlg === 'download' && <D.Download doc={s.doc} title={title} onClose={() => setDlg(null)} />}{dlg === 'share' && <D.Share id={id} onClose={() => setDlg(null)} />}{dlg === 'resize' && <D.Resize s={s} title={title} onClose={x => { setDlg(null); if (x) nav('/design/' + x); else setTimeout(fit, 50) }} />}{dlg === 'history' && <D.History id={id} s={s} save={save} onClose={() => setDlg(null)} />}{dlg === 'keys' && <D.Shortcuts onClose={() => setDlg(null)} />}{dlg === 'crop' && <D.CropDialog s={s} onClose={() => setDlg(null)} />}{dlg === 'present' && <D.Present doc={s.doc} start={s.index} onClose={() => setDlg(null)} />}
+    {dlg === 'download' && <D.Download doc={s.doc} title={title} onClose={() => setDlg(null)} />}{dlg === 'share' && <D.Share id={id} onClose={() => setDlg(null)} />}{dlg === 'resize' && <D.Resize s={s} title={title} onClose={x => { setDlg(null); if (x) nav('/design/' + x); else setTimeout(fit, 50) }} />}{dlg === 'history' && <D.History id={id} s={s} save={save} onClose={() => setDlg(null)} />}{dlg === 'keys' && <D.Shortcuts onClose={() => setDlg(null)} />}{dlg === 'crop' && <CropDialog s={s} addUp={addUp} onClose={() => setDlg(null)} />}{dlg === 'erase' && <EraseDialog s={s} addUp={addUp} onClose={() => setDlg(null)} />}{dlg === 'present' && <D.Present doc={s.doc} start={s.index} onClose={() => setDlg(null)} />}
     {dlg === 'move' && <Move d={facts()} p={{ folders, act }} onClose={() => setDlg(null)} />}{dlg === 'details' && <Details d={facts()} p={{ folders }} onClose={() => setDlg(null)} />}
     {dlg === 'leave' && <Modal title="Some changes are not saved" onClose={() => setDlg(null)}><p>You are offline, and leaving now loses what you changed since the connection dropped. Stay until it is back, or leave without those changes.</p><div className="row end"><button className="btn" onClick={() => nav('/')}>Leave without them</button><button className="btn main" onClick={() => setDlg(null)}>Stay</button></div></Modal>}
     {dlg === 'ended' && ended && <Modal title={{ replaced: 'A newer copy exists', gone: 'Editing has ended', login: 'You are logged out' }[lv.state] || 'Editing has stopped'} onClose={() => setDlg(null)}><p>{lv.state === 'replaced' ? 'This design was changed in another way while you were disconnected, so your copy can no longer be merged with it.' : LEFT[lv.state] || 'Something went wrong with this design. Load it again to carry on.'}</p><div className="row end">{lv.state !== 'login' && <button className="btn" onClick={myCopy}>Keep mine as a copy</button>}{lv.state === 'gone' ? <button className="btn main" onClick={() => nav('/')}>Go to your designs</button> : <button className="btn main" onClick={() => location.reload()}>{lv.state === 'login' ? 'Log in' : 'Load the current one'}</button>}</div></Modal>}
   </div>
+}
+function PositionPanel({ s, swatches }) {
+  const [tab, set] = useState('arrange')
+  return <><div className="tabs small"><button aria-pressed={tab === 'arrange'} onClick={() => set('arrange')}>Arrange</button><button aria-pressed={tab === 'layers'} onClick={() => set('layers')}>Layers</button></div>
+    {tab === 'layers' ? <P.LayersPanel s={s} /> : <>{!s.active.locked && <OrderRow s={s} />}<Inspector s={s} swatches={swatches} part="position" /></>}</>
 }
 /* Everyone else in the design. Choosing someone goes to the page they are on. */
 function Here({ s, me }) {

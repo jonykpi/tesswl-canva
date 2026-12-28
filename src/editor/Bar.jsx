@@ -1,7 +1,7 @@
 /* The toolbar above the page, the small bar beside a selected item, and the right-click menu. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActiveSelection, Group } from 'fabric'
-import { PaintRoller, Copy, ClipboardPaste, CopyPlus, Trash2, Lock, Unlock, MoreHorizontal, ChevronsUp, ChevronsDown, ChevronUp, ChevronDown, Crop, Eraser, Layers, ImageUp, Group as Gr, Ungroup, MessageSquarePlus, FlipHorizontal2, FlipVertical2, Volume2, Clock3, Image as Pic } from 'lucide-react'
+import { PaintRoller, Copy, ClipboardPaste, CopyPlus, Trash2, Lock, Unlock, MoreHorizontal, ChevronsUp, ChevronsDown, ChevronUp, ChevronDown, ImageUp, Group as Gr, Ungroup, MessageSquarePlus, Volume2, Clock3, Image as Pic } from 'lucide-react'
 import { effectColour, isImage, isText, strokeOnly } from '../lib/studio.js'
 import { Scissors } from 'lucide-react'
 import { VideoClip } from '../lib/render.js'
@@ -9,6 +9,7 @@ import { Slider, hex } from '../ui.jsx'
 import { Pop } from '../home/parts.jsx'
 import { Fill } from './Inspector.jsx'
 import Colours from './Colours.jsx'
+import { FlipButton, PhotoButtons, StyleButton } from './PhotoTools.jsx'
 import { ClearIcon, EffectButton, TextTools } from './TextTools.jsx'
 
 const kindOf = o => o?.meta?.kind
@@ -29,7 +30,7 @@ const Ic = ({ icon: I, label, on, ...p }) => <button className="icon" title={lab
 const swatch = v => (v?.colorStops ? `linear-gradient(90deg,${v.colorStops[0].color},${v.colorStops.at(-1).color})` : v || '#fff')
 
 const PartButton = ({ part, open, k, children }) => <button className="tb" aria-pressed={part === k} onClick={() => open(k)}>{children}</button>
-export function Toolbar({ s, part, open, openDialog, removeBg, split, busy }) {
+export function Toolbar({ s, part, open, openDialog, removeBg, busy, ups, addFiles, swatches }) {
   const o = s.active, a = about(s, o)
   if (!o) return <div className="ctx" role="toolbar" aria-label="Page">
     <button className="tb sq" aria-pressed={part === 'background'} aria-label="Background colour" title="Background colour" onClick={() => open('background')}><i style={{ background: swatch(s.canvas.backgroundColor) }} /></button><PartButton part={part} open={open} k="motion">Animate</PartButton>
@@ -39,15 +40,15 @@ export function Toolbar({ s, part, open, openDialog, removeBg, split, busy }) {
   const t = a.text, colour = a.line ? o.stroke : o.fill
   return <div className="ctx" role="toolbar" aria-label="Selection">
     {t && <TextTools s={s} t={t} multi={a.multi} curve={a.curve} part={part} open={open} />}
-    {a.img && <><PartButton part={part} open={open} k="edit">Edit</PartButton>{!a.frame && <button className="tb" onClick={() => openDialog('crop')}><Crop size={17} />Crop</button>}<button className="tb" disabled={busy} onClick={removeBg}><Eraser size={17} />{busy ? 'Working' : 'Remove background'}</button>{!a.frame && <button className="tb" disabled={busy} onClick={split}><Layers size={17} />Split</button>}</>}
+    {(a.img || (o instanceof VideoClip && !a.multi)) && <PhotoButtons key={o.id} {...{ s, o, part, open, openDialog, removeBg, busy, ups, addFiles, swatches }} frame={a.frame} photo={a.img} />}
     {o instanceof VideoClip && !a.multi && <button className="tb" onClick={() => openDialog('timeline')}><Scissors size={17} />Trim and split</button>}
     {a.widget && <PartButton part={part} open={open} k="data">{{ chart: 'Edit data', table: 'Edit table', qr: 'Edit link' }[kindOf(o)]}</PartButton>}
     {a.group && <PartButton part={part} open={open} k="colours">Colours</PartButton>}
     {a.shape && !a.frame && <button className="tb round" aria-pressed={part === 'colour'} aria-label={a.line ? 'Line colour' : 'Fill colour'} title={a.line ? 'Line colour' : 'Fill colour'} onClick={() => open('colour')}><i style={{ background: swatch(colour) }} /></button>}
     {a.shape && !a.frame && <PartButton part={part} open={open} k="border">{a.line ? 'Line style' : 'Border'}</PartButton>}
-    {!a.multi && !t && <><Ic icon={FlipHorizontal2} label="Flip across" onClick={() => s.set({ flipX: !o.flipX }, true)} /><Ic icon={FlipVertical2} label="Flip down" onClick={() => s.set({ flipY: !o.flipY }, true)} /></>}
+    {!a.multi && !t && <FlipButton s={s} o={o} />}
     <Pop label="Transparency" title="Transparency" button={<ClearIcon />} panel="menu set">{() => <Slider label="Transparency" value={(a.items[0]?.opacity ?? 1) * 100} onChange={x => s.set({ opacity: x / 100 })} />}</Pop>
-    {t && <EffectButton t={t} part={part} open={open} />}<PartButton part={part} open={open} k="animate">Animate</PartButton><PartButton part={part} open={open} k="position">Position</PartButton>
+    {t && <EffectButton t={t} part={part} open={open} />}<PartButton part={part} open={open} k="animate">Animate</PartButton><PartButton part={part} open={open} k="position">Position</PartButton>{a.img && <StyleButton s={s} />}
     {!a.multi && (t || a.shape) && <><i className="div" /><Ic icon={PaintRoller} label={s.look ? 'Now click an item to give it this look' : 'Copy style'} on={!!s.look} onClick={() => s.copyStyle()} /></>}
   </div>
 }
@@ -60,7 +61,9 @@ export function ColourPanel({ s, kind, swatches, brand, slot }) {
   if (grad && blend) return <>{clear}<Fill label={title} value={value} swatches={swatches} onChange={put} /></>
   return <Colours s={s} title={title} value={value} brand={brand} slot={slot} onChange={put}>{clear}{grad && <div className="tabs small"><button aria-pressed>Solid</button><button aria-pressed={false} onClick={() => put({ a: hex(value), b: '#FFC23D', angle: 90 })}>Gradient</button></div>}</Colours>
 }
-export const OrderRow = ({ s }) => <div className="two order">{[['up', 'Forward', ChevronUp], ['down', 'Backward', ChevronDown], ['front', 'To front', ChevronsUp], ['back', 'To back', ChevronsDown]].map(([k, n, I]) => <button key={k} className="btn" onClick={() => s.order(k)}><I size={16} />{n}</button>)}</div>
+/* Which of the four order buttons would change anything. */
+const canOrder = s => { const all = s.canvas.getObjects(), at = s.selected.map(o => all.indexOf(o)).sort((a, b) => a - b), n = at.length, top = at.every((x, i) => x === all.length - n + i), low = at.every((x, i) => x === i); return { up: !top, front: !top, down: !low, back: !low } }
+export const OrderRow = ({ s }) => { const ok = canOrder(s); return <div className="two order">{[['up', 'Forward', ChevronUp], ['down', 'Backward', ChevronDown], ['front', 'To front', ChevronsUp], ['back', 'To back', ChevronsDown]].map(([k, n, I]) => <button key={k} className="btn" disabled={!ok[k]} onClick={() => s.order(k)}><I size={16} />{n}</button>)}</div> }
 
 /* ---- commands shared by the small bar and the right-click menu ---- */
 function Commands({ s, done, comment }) {
@@ -94,7 +97,7 @@ export function FloatBar({ s, comment, stage }) {
   if (!o || s.mode !== 'select') return null
   return <div className="floatbar" ref={ref} role="toolbar" aria-label="Quick actions">
     {a.multi && <button className="tb" onClick={() => s.group()}>Group</button>}{a.group && <button className="tb" onClick={() => s.ungroup()}>Ungroup</button>}
-    <Ic icon={MessageSquarePlus} label="Comment" onClick={comment} />{o.locked ? <Ic icon={Unlock} label="Unlock" onClick={() => s.toggleLock()} /> : <><Ic icon={CopyPlus} label="Duplicate" onClick={() => s.duplicate()} /><Ic icon={Trash2} label="Delete" onClick={() => s.remove()} /></>}
+    <Ic icon={MessageSquarePlus} label="Comment" onClick={comment} />{o.locked ? <Ic icon={Unlock} label="Unlock" onClick={() => s.toggleLock()} /> : <><Ic icon={Lock} label="Lock" onClick={() => s.toggleLock()} /><Ic icon={CopyPlus} label="Duplicate" onClick={() => s.duplicate()} /><Ic icon={Trash2} label="Delete" onClick={() => s.remove()} /></>}
     <Pop label="More for this item" title="More" button={<MoreHorizontal size={18} />} panel="menu cmds">{close => <Commands s={s} done={close} comment={comment} />}</Pop></div>
 }
 export function ContextMenu({ s, at, onClose, comment }) {

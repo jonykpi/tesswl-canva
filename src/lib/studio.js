@@ -2,7 +2,9 @@
 import { Control, Canvas, ActiveSelection, Textbox, IText, FabricText, Path, Line, Group, FabricImage, PencilBrush, Shadow, Gradient, util, loadSVGFromURL, Rect, Point } from 'fabric'
 import { carry } from './fonts.js'
 import { bare, settle } from './words.js'
-import { CUSTOM, cue, walk, freeClips, freeVideo, ensureFonts, VideoClip, loadVideo, buildWidget, fillFrame, applyAdjust, linear, pageGradient, renderPage, thumbnail } from './render.js'
+import { CUSTOM, cue, walk, freeClips, freeVideo, ensureFonts, VideoClip, loadVideo, buildWidget, fillFrame, linear, pageGradient, renderPage, thumbnail } from './render.js'
+import { applyAdjust } from './photo.js'
+import { PAGE_SETS, STYLES, direct as moving, moves, pagePlan } from './motion.js'
 import { CLIP, LONGEST, SHORTEST, cutAt, fixed, gaps, span } from './clips.js'
 import { SHAPES, GRAPHICS, FRAMES, uid } from './catalog.js'
 import { diffJson, maps, ownUndo, patched, readBoard, same, tidy, writeBoard, writePage } from './board.js'
@@ -11,7 +13,7 @@ const LOCK = v => ({ lockMovementX: v, lockMovementY: v, lockRotation: v, lockSc
 export const isText = o => o instanceof FabricText
 export const isImage = o => o instanceof FabricImage && !(o instanceof VideoClip)
 /* Settings that can be changed on an item already on the canvas. Anything else rebuilds the item. */
-const DIRECT = new Set(['left', 'top', 'scaleX', 'scaleY', 'angle', 'flipX', 'flipY', 'skewX', 'skewY', 'opacity', 'visible', 'strokeWidth', 'name', 'meta', 'anim', 'animDelay', 'locked', 'effect', 'link', ...CLIP])
+const DIRECT = new Set(['left', 'top', 'scaleX', 'scaleY', 'angle', 'flipX', 'flipY', 'skewX', 'skewY', 'opacity', 'visible', 'strokeWidth', 'name', 'meta', 'anim', 'animDelay', 'motion', 'deco', 'locked', 'effect', 'link', ...CLIP])
 const PAINT = new Set(['fill', 'stroke', 'backgroundColor', 'textBackgroundColor']), WORDS = new Set(['text', 'fontSize', 'textAlign', 'lineHeight', 'charSpacing', 'underline', 'linethrough', 'width', 'height', 'caps'])
 const direct = (o, d) => !d.del.length && Object.entries(d.set).every(([k, v]) => DIRECT.has(k) || (PAINT.has(k) && typeof v === 'string' && typeof o[k] === 'string') || (WORDS.has(k) && o instanceof Textbox))
 const MARK = /^(?:[•*+\-=>♥]|\d+\.) /, faint = (c, a) => `rgba(${[1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)).join(',')},${a})`
@@ -41,9 +43,9 @@ export class Studio {
     // Handles in Tessel's colours, with the turning handle underneath so the small bar has room above.
     for (const e of ['selection:created', 'selection:updated']) c.on(e, () => { const o = c.getActiveObject(); if (!o || o.dressed) return; o.dressed = true; o.set({ borderColor: '#ff5a36', cornerColor: '#fff', cornerStrokeColor: '#14241f', cornerStyle: 'circle', cornerSize: 11, transparentCorners: false, borderScaleFactor: 2 }); if (o.controls.mtr) o.controls = { ...o.controls, mtr: new Control({ ...o.controls.mtr, y: .5, offsetY: 30 }) }; o.setCoords(); c.requestRenderAll() })
     c.on('mouse:up', () => { if (this.look) this.pasteStyle().catch(this.onError) })
-    c.on('object:modified', () => { this.guides = []; this.commit(); this.endGesture() })
+    c.on('object:modified', () => { if (this.recording?.path) return this.recorded(); this.guides = []; this.commit(); this.endGesture() })
     // While others are here, they see an item move as it is dragged.
-    for (const e of ['object:moving', 'object:scaling', 'object:rotating', 'object:resizing']) c.on(e, () => { if (this.others().length) this.stream(100) })
+    for (const e of ['object:moving', 'object:scaling', 'object:rotating', 'object:resizing']) c.on(e, () => { if (this.others().length && !this.recording) this.stream(100) })
     for (const e of ['selection:created', 'selection:updated', 'selection:cleared']) c.on(e, () => this.tell({ sel: this.selected.map(o => o.id).slice(0, 100) }))
     c.on('text:editing:entered', ({ target }) => {
       const busy = this.others().find(p => p.at.edit === target.id)
@@ -52,7 +54,7 @@ export class Studio {
     c.on('text:editing:exited', ({ target }) => { this.tell({ edit: null }); if (!target.text.trim()) c.remove(target); this.commit(); this.endGesture() })
     c.on('text:changed', () => { this.dirty = true; this.stream(250); this.emit() })
     c.on('path:created', ({ path }) => { path.set({ id: uid(), name: 'Drawing', strokeUniform: false }); if (this.brush.kind === 'marker') path.set({ opacity: .45 }); this.commit() })
-    c.on('object:moving', e => this.snap(e))
+    c.on('object:moving', e => { const r = this.recording; if (r && e.target === r.o) { r.path ||= [[0, 0, 0]]; r.t0 ||= performance.now(); r.path.push([Math.round(r.o.left - r.left), Math.round(r.o.top - r.top), (performance.now() - r.t0) / 1000]) } else this.snap(e) })
     c.on('mouse:up', () => { this.erasing = false; this.catchUp(); if (this.guides.length) { this.guides = []; c.requestRenderAll() } })
     c.on('after:render', () => this.drawGuides())
     c.on('before:render', () => this.cueAll())
@@ -66,6 +68,7 @@ export class Studio {
     c.on('mouse:dblclick', ({ target }) => { if (target instanceof Group && !target.meta && !(target instanceof ActiveSelection)) this.ungroup() })
     this.load().then(() => this.refreshThumbs())
   }
+  get styleNames() { return [...Object.keys(STYLES), ...Object.values(PAGE_SETS).flat()] }
   get page() { return this.pages[this.index] }
   get active() { return this.canvas.getActiveObject() }
   get selected() { return this.canvas.getActiveObjects() }
@@ -73,7 +76,7 @@ export class Studio {
 
   /* ---- loading ---- */
   load() {
-    this.pause(); this.time = 0
+    this.pause(); this.preview(); this.recording = null; this.time = 0
     this.busy = true
     return this.queue = this.queue.then(async () => {
       this.pages = tidy(this.pages)
@@ -344,7 +347,7 @@ export class Studio {
   addWidget(meta) { const g = buildWidget(meta), s = this.unit * (meta.kind === 'qr' ? .3 : .65) / g.width; g.set({ scaleX: s, scaleY: s }); this.add(g) }
   updateWidget(o, meta) {
     const g = buildWidget({ ...o.meta, ...meta }), i = this.canvas.getObjects().indexOf(o)
-    g.set({ id: o.id, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity, anim: o.anim, animDelay: o.animDelay, left: o.left, top: o.top })
+    g.set({ id: o.id, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity, anim: o.anim, animDelay: o.animDelay, motion: o.motion, left: o.left, top: o.top })
     this.swap(o, g, i)
   }
   swap(old, next, i = this.canvas.getObjects().indexOf(old)) {
@@ -373,12 +376,25 @@ export class Studio {
     img.set({ name: u.name, strokeWidth: 0 }); img.scale(Math.min(1, this.width * .7 / img.width, this.height * .7 / img.height))
     this.add(img, at)
   }
-  async fill(frame, url) { this.swap(frame, await fillFrame(frame, url)) }
+  async fill(frame, url) { const next = await fillFrame(frame, url); if (frame.adjust) applyAdjust(next, frame.adjust); this.swap(frame, next) }
+  /* A changed file of the same picture, such as one with its background removed. Its place, crop and look stay. */
   async replaceSource(o, url) {
-    const w = o.getScaledWidth(), h = o.getScaledHeight(), a = o.adjust, next = await FabricImage.fromURL(url)
-    next.set({ id: o.id, name: o.name, left: o.left, top: o.top, angle: o.angle, scaleX: w / next.width, scaleY: h / next.height, flipX: o.flipX, flipY: o.flipY, opacity: o.opacity, strokeWidth: 0, anim: o.anim })
-    if (a) applyAdjust(next, a)
-    this.swap(o, next)
+    const el = o._originalElement || o.getElement(), next = await FabricImage.fromURL(url), k = next.width / (el.naturalWidth || el.width)
+    const p = Object.fromEntries(['id', 'name', 'left', 'top', 'angle', 'flipX', 'flipY', 'opacity', 'meta', 'link', 'anim', 'animDelay', 'motion', 'deco'].map(n => [n, o[n]]))
+    if (o.clipPath) { p.clipPath = await o.clipPath.clone(); p.clipPath.set({ scaleX: o.clipPath.scaleX * k, scaleY: o.clipPath.scaleY * k }) }
+    next.set({ ...p, strokeWidth: 0, cropX: o.cropX * k, cropY: o.cropY * k, width: o.width * k, height: o.height * k, scaleX: o.scaleX / k, scaleY: o.scaleY / k })
+    if (o.adjust) applyAdjust(next, o.adjust)
+    if (this.canvas.getObjects().includes(o)) this.swap(o, next)
+  }
+  /* A different picture in the same place. It covers the same area and takes on the look and movement. */
+  async replacePicture(o, url) {
+    if (o.meta?.kind === 'frame') return this.fill(o, url)
+    const w = o.getScaledWidth(), h = o.getScaledHeight(), next = await FabricImage.fromURL(url)
+    if (!next.width) throw new Error('This image could not be read.')
+    const s = Math.max(w / next.width, h / next.height), cw = w / s, ch = h / s
+    next.set({ ...Object.fromEntries(['id', 'left', 'top', 'angle', 'flipX', 'flipY', 'opacity', 'link', 'anim', 'animDelay', 'motion', 'deco'].map(n => [n, o[n]])), strokeWidth: 0, cropX: (next.width - cw) / 2, cropY: (next.height - ch) / 2, width: cw, height: ch, scaleX: s, scaleY: s })
+    if (o.adjust) applyAdjust(next, o.adjust)
+    if (this.canvas.getObjects().includes(o)) this.swap(o, next)
   }
 
   async replaceWithPieces(o, pieces, k, backdrop) {
@@ -425,8 +441,8 @@ export class Studio {
   copyStyle() {
     if (this.look) this.look = null
     else {
-      const o = this.active, words = isText(o), get = ks => Object.fromEntries(ks.map(k => [k, o[k]]))
-      this.look = { from: o, words, props: { ...get(['opacity', 'fill', 'stroke', 'strokeWidth', 'strokeDashArray', 'strokeLineCap']), ...(words && { ...get(['fontFamily', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'charSpacing', 'lineHeight', 'textAlign', 'caps', 'textBackgroundColor', 'paintFirst', 'shadow', 'effect']), fontSize: o.fontSize * o.scaleY }) } }
+      const o = this.active, words = isText(o), pic = isImage(o), get = ks => Object.fromEntries(ks.map(k => [k, o[k]]))
+      this.look = { from: o, words, pic, adjust: o.adjust, deco: o.deco, props: { ...get(['opacity', 'fill', 'stroke', 'strokeWidth', 'strokeDashArray', 'strokeLineCap']), ...(words && { ...get(['fontFamily', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'charSpacing', 'lineHeight', 'textAlign', 'caps', 'textBackgroundColor', 'paintFirst', 'shadow', 'effect']), fontSize: o.fontSize * o.scaleY }) } }
     }
     this.canvas.defaultCursor = this.canvas.hoverCursor = this.look ? 'copy' : null; this.canvas.defaultCursor ||= 'default'; this.canvas.hoverCursor ||= 'move'
     this.emit()
@@ -435,7 +451,8 @@ export class Studio {
     const l = this.look, o = this.active
     if (!l || !o || o === l.from || o.locked) return
     this.copyStyle()
-    if (isText(o) !== l.words || isImage(o) || o instanceof Group || o instanceof VideoClip) { o.set({ opacity: l.props.opacity }); o.dirty = true; return this.commit() }
+    if (l.pic && isImage(o)) { applyAdjust(o, { ...l.adjust }); o.set({ deco: structuredClone(l.deco), opacity: l.props.opacity }); this.canvas.requestRenderAll(); return this.commit() }
+    if (isText(o) !== l.words || l.pic || isImage(o) || o instanceof Group || o instanceof VideoClip) { o.set({ opacity: l.props.opacity }); o.dirty = true; return this.commit() }
     const p = { ...l.props }
     if (l.words) { p.fontSize /= o.scaleY; p.effect &&= { ...p.effect }; p.shadow &&= new Shadow(p.shadow.toObject()); await ensureFonts({ objects: [{ ...p, text: o.text }] }); if (o.styles) o.styles = {} } else if (strokeOnly(o)) delete p.fill
     if (p.fill?.colorStops) p.fill = new Gradient(p.fill.toObject())
@@ -481,8 +498,44 @@ export class Studio {
     next.set({ shadow: o.shadow, fill: o.fill }); next.setPositionByOrigin(center, 'center', 'center')
     this.swap(o, next)
   }
-  adjust(patch, replace) { for (const o of this.selected.filter(isImage)) applyAdjust(o, replace ? patch : { ...o.adjust, ...patch }); this.commitSoon() }
-  resizeTo(k, v) { const o = this.active; if (k === 'w') o instanceof Textbox ? o.set('width', v / o.scaleX) : o.scaleX *= v / o.getScaledWidth(); else o.scaleY *= v / o.getScaledHeight(); o.setCoords(); this.commitSoon() }
+  adjust(patch, replace) {
+    const tidyUp = a => Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== undefined && (v !== 0 || k === 'power')))
+    for (const o of this.selected.filter(isImage)) applyAdjust(o, tidyUp(replace ? patch : { ...o.adjust, ...patch }))
+    this.commitSoon()
+  }
+  /* Border, corners and shadow of a photo or clip. An empty part is taken off again. */
+  deco(patch, now) {
+    for (const o of this.selected.filter(o => o instanceof FabricImage)) { const d = { ...o.deco, ...patch }; for (const k of Object.keys(d)) if (!d[k]) delete d[k]; o.deco = Object.keys(d).length ? d : null; o.dirty = true }
+    now ? this.commit() : this.commitSoon()
+  }
+  /* ---- movement ---- */
+  animate(anim) { this.set({ anim, ...(!anim && { animDelay: 0 }) }, true); this.preview(this.selected) }
+  motion(patch, now) {
+    for (const o of this.selected) { const m = { ...o.motion, ...patch }; for (const k of Object.keys(m)) if (!m[k]) delete m[k]; o.motion = Object.keys(m).length ? m : null }
+    now ? this.commit() : this.commitSoon()
+  }
+  /* Plays the movement of some items right on the page, then puts everything back. */
+  preview(os) {
+    if (this.showing) { cancelAnimationFrame(this.showing.raf); this.showing.list.forEach(x => x.stop()); this.showing = null; if (!os && !this.dead) this.canvas.requestRenderAll() }
+    const all = this.canvas.getObjects(), set = os?.filter(o => all.includes(o) && moves(o))
+    if (!set?.length || this.busy) return
+    const first = Math.min(...set.map(o => (o.motion?.click ? 0 : (o.clipStart || 0) + (o.animDelay || 0)))), t0 = performance.now(), run = this.showing = { list: [] }
+    let T = 1
+    run.list = set.map(o => moving(o, all.indexOf(o), this, m => { const way = m.way || 'in'; return { t: (performance.now() - t0) / 1000 + (m.click ? 0 : first), T, start: m.click ? 0 : undefined, ends: way !== 'in' } }))
+    T = Math.min(8, Math.max(...run.list.map(x => { const n = x.seconds(), w = x.m.way || 'in'; return x.m.delay + (x.m.path ? (x.m.len || 1.5) / (x.m.speed || 1) : 0) + (w === 'both' ? n * 2 + .6 : n + (w === 'out' ? .4 : .2)) + (x.m.extra || ['pulse', 'float'].includes(x.m.anim) ? 1.8 : 0) + (['photoFlow', 'photoZoom', 'breathe'].includes(x.m.anim) ? 1.6 : 0) })))
+    const step = () => { if (this.showing !== run) return; if (this.dead || (performance.now() - t0) / 1000 > T - first + .15 || this.canvas._currentTransform) return this.preview(); this.canvas.requestRenderAll(); run.raf = requestAnimationFrame(step) }
+    step()
+  }
+  /* The next drag of the selected item becomes the path it moves along. */
+  record(on) { const o = this.active; this.preview(); this.recording = on ? { o, left: o.left, top: o.top } : null; this.emit() }
+  recorded() {
+    const { o, left, top, path } = this.recording, end = path.at(-1)[2], keep = Math.ceil(path.length / 48)
+    this.recording = null; o.set({ left, top }); o.setCoords()
+    if (Math.max(...path.map(p => Math.hypot(p[0], p[1]))) < 5) return this.emit()
+    o.motion = { ...o.motion, path: path.filter((p, i) => i % keep === 0 || i === path.length - 1).map(([x, y, t]) => [x, y, Math.round(t * 1000) / 1000]), len: Math.round(Math.max(.4, end) * 10) / 10 }
+    this.commit(); setTimeout(() => this.dead || this.preview([o]), 60) // once the drag is over
+  }
+  resizeTo(k, v, both) { const o = this.active, was = [o.scaleX, o.scaleY]; if (k === 'w') o instanceof Textbox ? o.set('width', v / o.scaleX) : o.scaleX *= v / o.getScaledWidth(); else o.scaleY *= v / o.getScaledHeight(); if (both && !(o instanceof Textbox)) k === 'w' ? o.scaleY *= o.scaleX / was[0] : o.scaleX *= o.scaleY / was[1]; o.setCoords(); this.commitSoon() }
   rotate(a) { this.active.rotate(a); this.active.setCoords(); this.commitSoon() }
   background(v) {
     this.canvas.backgroundColor = v?.a ? pageGradient(v.a, v.b, v.angle, this.width, this.height) : v
@@ -573,6 +626,8 @@ export class Studio {
   play() {
     if (this.playing || this.busy) return
     if (this.time >= this.length - .05) this.time = 0
+    this.preview()
+    this.acting = this.canvas.getObjects().filter(moves).map((o, i) => moving(o, i, this, () => (this.canvas._currentTransform?.target === o || o.isEditing ? null : { t: this.time, T: this.length }), o instanceof VideoClip))
     this.playing = true; this.from = performance.now() - this.time * 1000
     const step = () => {
       if (!this.playing || this.dead) return
@@ -582,7 +637,7 @@ export class Studio {
     }
     step(); this.emit()
   }
-  pause() { if (!this.playing) return; this.playing = false; cancelAnimationFrame(this.ticker); this.canvas.requestRenderAll(); this.onTime?.(); this.emit() }
+  pause() { if (!this.playing) return; this.playing = false; this.acting?.forEach(x => x.stop()); this.acting = null; cancelAnimationFrame(this.ticker); this.canvas.requestRenderAll(); this.onTime?.(); this.emit() }
   clipProps(o) { return fixed(o, o.getElement().duration, this.length) }
   /* Changes timing while a handle is being dragged. Finish with clipsDone, so it all counts as one undo step. */
   setClip(o, props) { o.set(props); this.dirty = true; this.gesture = true; if (this.others().length) this.stream(100); this.canvas.requestRenderAll(); this.emit() }
@@ -641,7 +696,21 @@ export class Studio {
   movePage(from, to) { if (to < 0 || to >= this.pages.length || this.busy) return; this.flush(); const cur = this.page.id, p = this.pages.slice(); p.splice(to, 0, ...p.splice(from, 1)); this.pages = p; this.index = p.findIndex(x => x.id === cur); this.push() }
   setPage(patch, all) { this.flush(); this.pages = this.pages.map((p, i) => (all || i === this.index ? { ...p, ...patch } : p)); this.push() }
   async setPageJson(json) { if (this.busy) return; this.flush(); this.pages = this.pages.map((p, i) => (i === this.index ? { ...p, json } : p)); await this.load(); this.push() }
-  animatePage(anim) { this.canvas.getObjects().forEach((o, i) => { o.anim = anim; o.animDelay = anim ? Math.min(2, i * .12) : 0 }); this.commit() }
+  /* Gives everything on the page, or in the whole design, a movement that suits it. */
+  plan(style, list) {
+    const { width: W, height: H } = this, w = o => o.width * (o.scaleX ?? 1), h = o => o.height * (o.scaleY ?? 1)
+    return pagePlan(style, list.map(o => ({ kind: /^(Image|VideoClip)$/i.test(o.type) ? 'photo' : /text/i.test(o.type) ? 'text' : 'other', full: w(o) >= W * .98 && h(o) >= H * .98 })))
+  }
+  animatePage(style, all) {
+    const give = (list, put) => this.plan(style, list).forEach(({ extra, ...p }, i) => { const m = { ...list[i].motion }; delete m.extra; if (extra) m.extra = extra; if (!style) { delete m.way; delete m.path; delete m.len; delete m.speed; delete m.click } put(list[i], { ...p, motion: Object.keys(m).length ? m : null }) })
+    this.flush()
+    const os = this.canvas.getObjects(); give(os, (o, p) => o.set(p)); this.gesture = !!all; this.commit()
+    if (all && this.pages.length > 1) { this.pages = this.pages.map((p, i) => { if (i === this.index) return p; const objects = p.json.objects.map(o => ({ ...o })); give(objects, Object.assign); return { ...p, json: { ...p.json, objects } } }); this.push(true) }
+    this.endGesture()
+    this.preview(os)
+  }
+  /* The page style in use, if everything still follows one. */
+  get pageStyle() { const os = this.canvas.getObjects(); return os.some(moves) ? this.styleNames.find(k => this.plan(k, os).every((p, i) => (os[i].anim || '') === p.anim && (os[i].motion?.extra || undefined) === p.extra)) : '' }
   setAudio(a) { this.audio = a; this.push() }
 
   /* ---- whole design ---- */
@@ -659,7 +728,7 @@ export class Studio {
     const made = rows.map(r => ({ ...src, id: uid(), json: mapText(src.json, t => t.replace(/\{\{\s*(.+?)\s*\}\}/g, (m, k) => r[k] ?? m)) }))
     this.replaceDoc({ ...this.doc, pages: this.pages.toSpliced(this.index + 1, 0, ...made) })
   }
-  dispose() { this.pause(); this.dead = true; clearTimeout(this.sweeper); freeClips(this.canvas); this.players.forEach(freeVideo); for (const t of [this.timer, this.beat, this.thumbTimer]) clearTimeout(t); const m = maps(this.y); m.pages.unobserveDeep(this.watch); m.board.unobserve(this.watchBoard); this.history.destroy(); this.canvas.dispose() }
+  dispose() { this.pause(); this.preview(); this.dead = true; clearTimeout(this.sweeper); freeClips(this.canvas); this.players.forEach(freeVideo); for (const t of [this.timer, this.beat, this.thumbTimer]) clearTimeout(t); const m = maps(this.y); m.pages.unobserveDeep(this.watch); m.board.unobserve(this.watchBoard); this.history.destroy(); this.canvas.dispose() }
 }
 
 /* The stored form of a page after our own change `d`, without any changes by others that are not on the canvas yet. */

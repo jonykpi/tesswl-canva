@@ -1,8 +1,8 @@
 import { createContext, useContext, useState } from 'react'
 import { ActiveSelection, Group, Textbox } from 'fabric'
-import { FlipHorizontal2, FlipVertical2, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Volume2, X } from 'lucide-react'
+import { Link2, Link2Off, AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, Volume2, X } from 'lucide-react'
 import { PALETTES } from '../lib/catalog.js'
-import { ANIMS, TRANSITIONS, LOOKS, VideoClip } from '../lib/render.js'
+import { VideoClip } from '../lib/render.js'
 import { isText, isImage, strokeOnly } from '../lib/studio.js'
 import { Color, Field, Num, Slider, hex } from '../ui.jsx'
 
@@ -17,7 +17,7 @@ export function Fill({ value, onChange, swatches, label }) {
 export const docColors = s => { const c = {}; const go = o => { for (const v of [o.fill, o.stroke]) if (/^#[0-9a-f]{6}$/i.test(v)) c[v.toUpperCase()] = 1; o.objects?.forEach(go) }; s.pages.forEach(p => { if (/^#/.test(p.json.background)) c[p.json.background.toUpperCase()] = 1; p.json.objects.forEach(go) }); return [...new Set([...Object.keys(c).slice(0, 12), ...PALETTES[0], '#FFFFFF', '#000000'])] }
 
 /* The settings panels opened from the toolbar. Each one shows a few sections. */
-export const EDIT = { edit: ['Edit picture', ['Looks', 'Adjust']], border: ['Border and lines', ['Border', 'Line']], animate: ['Animate', ['Animation']], position: ['Position', ['Position']], data: ['Edit content', ['Data', 'Table', 'QR code', 'Colours']], colours: ['Colours', ['Colours']], motion: ['Page motion', ['Motion']], sound: ['Sound', ['Sound']] }
+export const EDIT = { edit: ['Edit picture', ['Looks']], border: ['Border and lines', ['Border', 'Line']], animate: ['Animate', ['Animation']], position: ['Position', ['Position']], data: ['Edit content', ['Data', 'Table', 'QR code', 'Colours']], colours: ['Colours', ['Colours']], motion: ['Animate', ['Motion']], sound: ['Sound', ['Sound']] }
 export const PAGE = ['motion', 'sound']
 export default function Inspector({ s, swatches, part }) {
   const o = s.active
@@ -26,16 +26,13 @@ export default function Inspector({ s, swatches, part }) {
 function PageProps({ s, swatches }) {
   const p = s.page, a = s.canvas.getObjects().find(o => o.anim)?.anim || ''
   return <>
-    <Sec title="Motion"><Field label="Animate everything on this page"><select value={a} onChange={e => s.animatePage(e.target.value)}>{Object.entries(ANIMS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
-      <Field label="Transition into this page"><select value={p.transition} onChange={e => s.setPage({ transition: e.target.value })}>{Object.entries(TRANSITIONS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
-      <div className="row"><Num label="Seconds" min={.5} max={600} step={.5} value={p.duration || 5} onChange={duration => s.setPage({ duration })} /><button className="btn" onClick={() => s.setPage({ transition: p.transition, duration: p.duration }, true)}>Use on all pages</button></div></Sec>
     <Sec title="Sound">{s.audio ? <><p className="row between"><span className="cut"><Volume2 size={15} /> {s.audio.name}</span><Ic icon={X} label="Remove sound" onClick={() => s.setAudio(null)} /></p><audio src={s.audio.url} controls /><Slider label="Volume" value={(s.audio.volume ?? 1) * 100} onChange={v => s.setAudio({ ...s.audio, volume: v / 100 })} /></> : <p className="hint">Click an audio file in Uploads to play it behind the whole design.</p>}</Sec></>
 }
 function Selection({ s, o, swatches }) {
   const multi = o instanceof ActiveSelection, items = s.selected, texts = items.some(isText), text = items.find(isText), img = isImage(o), widget = o.meta?.kind, box = o.getBoundingRect()
   const frame = widget === 'frame', emptyFrame = frame && !img, group = o instanceof Group && !multi && !['chart', 'table', 'qr'].includes(widget), shape = !multi && !text && !img && !(o instanceof Group) && !(o instanceof VideoClip)
   const groupColors = group ? (() => { const c = new Set(); const go = x => { for (const v of [x.fill, x.stroke]) if (typeof v === 'string' && v && !/^rgba\(0,0,0,0\)$|^none$|^transparent$/.test(v)) c.add(v); x.getObjects?.().forEach(go) }; o.getObjects().forEach(go); return [...c].slice(0, 12) })() : []
-  const A = (icon, label, how) => <Ic icon={icon} label={label} onClick={() => s.align(how)} />
+  const [ratio, setRatio] = useState(true), gap = { left: box.left, top: box.top, right: s.width - box.left - box.width, bottom: s.height - box.top - box.height, center: (s.width - box.width) / 2 - box.left, middle: (s.height - box.height) / 2 - box.top }, there = k => Math.abs(gap[k]) < .5
   return <>
     {o.locked ? <p className="hint">This item is locked. Unlock it to make changes.</p> : <>
     {shape && !emptyFrame && (strokeOnly(o) ? <Sec title="Line"><Color value={o.stroke} swatches={swatches} onChange={stroke => s.set({ stroke })} /><Slider label="Thickness" min={1} max={80} value={o.strokeWidth} onChange={strokeWidth => s.set({ strokeWidth })} /><Dash s={s} o={o} /></Sec>
@@ -43,13 +40,11 @@ function Selection({ s, o, swatches }) {
     {groupColors.length > 0 && <Sec title="Colours">{groupColors.map((c, i) => <Color key={i} label={'Colour ' + (i + 1)} value={c} swatches={swatches.slice(0, 6)} onChange={v => s.recolor(c, v)} />)}</Sec>}
     {widget === 'qr' && <Sec title="QR code"><Field label="Link or text"><input key={o.id} defaultValue={o.meta.text} maxLength={1200} onBlur={e => e.target.value !== o.meta.text && s.updateWidget(o, { text: e.target.value })} onKeyDown={e => e.key === 'Enter' && e.target.blur()} /></Field><Color label="Code" value={o.meta.color || '#14241F'} swatches={swatches.slice(0, 7)} onChange={color => s.updateWidget(o, { color })} /></Sec>}
     {widget === 'chart' && <ChartEdit s={s} o={o} />}{widget === 'table' && <TableEdit s={s} o={o} swatches={swatches} />}
-    {img && <>
-      <Sec title="Looks"><div className="looks">{Object.keys(LOOKS).map(k => <button key={k} onClick={() => s.adjust({ ...LOOKS[k] }, true)}>{k}</button>)}</div></Sec>
-      <Sec title="Adjust" open={false}>{[['brightness', 'Brightness', -.6, .6], ['contrast', 'Contrast', -.6, .6], ['saturation', 'Saturation', -1, 1], ['temp', 'Warmth', -.4, .4], ['hue', 'Hue', -1, 1], ['blur', 'Blur', 0, .6], ['noise', 'Grain', 0, 200], ['pixel', 'Pixelate', 1, 40]].map(([k, n, a, b]) => <Slider key={k} label={n} min={a} max={b} step={b > 5 ? 1 : .01} value={o.adjust?.[k] ?? (k === 'pixel' ? 1 : 0)} onChange={v => s.adjust({ [k]: v })} />)}<button className="btn full" onClick={() => s.adjust({}, true)}>Reset</button></Sec></>}
-    <Sec title="Position"><div className="iconrow">{A(AlignStartVertical, 'Align left', 'left')}{A(AlignCenterVertical, 'Centre across', 'center')}{A(AlignEndVertical, 'Align right', 'right')}{A(AlignStartHorizontal, 'Align top', 'top')}{A(AlignCenterHorizontal, 'Centre down', 'middle')}{A(AlignEndHorizontal, 'Align bottom', 'bottom')}{items.length > 2 && <>{A(AlignHorizontalSpaceAround, 'Space evenly across', 'spaceX')}{A(AlignVerticalSpaceAround, 'Space evenly down', 'spaceY')}</>}</div>
-      <div className="nums"><Num label="X" value={box.left} onChange={v => s.nudge(v - box.left, 0)} /><Num label="Y" value={box.top} onChange={v => s.nudge(0, v - box.top)} />{!multi && <><Num label="W" min={1} value={o.getScaledWidth()} onChange={v => s.resizeTo('w', v)} />{!(o instanceof Textbox) && <Num label="H" min={1} value={o.getScaledHeight()} onChange={v => s.resizeTo('h', v)} />}<Num label="Angle" value={o.angle} onChange={v => s.rotate(v)} /></>}<span className="iconrow"><Ic icon={FlipHorizontal2} label="Flip across" onClick={() => s.set({ flipX: !o.flipX }, true)} /><Ic icon={FlipVertical2} label="Flip down" onClick={() => s.set({ flipY: !o.flipY }, true)} /></span></div>
-      <Slider label="Opacity" value={(items[0]?.opacity ?? 1) * 100} onChange={v => s.set({ opacity: v / 100 })} /></Sec>
-    <Sec title="Animation" open={!!o.anim}><Field label="Effect"><select value={items[0]?.anim || ''} onChange={e => s.set({ anim: e.target.value }, true)}>{Object.entries(ANIMS).filter(([k]) => k !== 'type' || texts).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>{items[0]?.anim && <Slider label="Start after, seconds" max={10} step={.1} value={items[0].animDelay || 0} onChange={animDelay => s.set({ animDelay })} />}</Sec></>}</>
+    <Sec title="Position"><h3>{multi ? 'Line up with each other' : 'Align to page'}</h3><div className="two order">{[['top', 'Top', AlignStartHorizontal], ['left', 'Left', AlignStartVertical], ['middle', 'Middle', AlignCenterHorizontal], ['center', 'Centre', AlignCenterVertical], ['bottom', 'Bottom', AlignEndHorizontal], ['right', 'Right', AlignEndVertical]].map(([k, n, I]) => <button key={k} className="btn" disabled={!multi && there(k)} onClick={() => s.align(k)}><I size={16} />{n}</button>)}
+      {items.length > 2 && <><button className="btn" onClick={() => s.align('spaceX')}><AlignHorizontalSpaceAround size={16} />Space across</button><button className="btn" onClick={() => s.align('spaceY')}><AlignVerticalSpaceAround size={16} />Space down</button></>}</div>
+      <h3>Exact size and place</h3><div className="exact">{!multi && <><Num label="Width, px" min={1} value={o.getScaledWidth()} onChange={v => s.resizeTo('w', v, ratio)} />{o instanceof Textbox ? <span /> : <Num label="Height, px" min={1} value={o.getScaledHeight()} onChange={v => s.resizeTo('h', v, ratio)} />}
+        {o instanceof Textbox ? <span /> : <button className="icon" aria-pressed={ratio} aria-label="Keep the proportions" title={ratio ? 'Width and height change together' : 'Width and height change separately'} onClick={() => setRatio(!ratio)}>{ratio ? <Link2 size={17} /> : <Link2Off size={17} />}</button>}</>}
+        <Num label="X, px" value={box.left} onChange={v => s.nudge(v - box.left, 0)} /><Num label="Y, px" value={box.top} onChange={v => s.nudge(0, v - box.top)} />{!multi && <span />}{!multi && <Num label="Rotate, °" value={o.angle} onChange={v => s.rotate(v)} />}</div></Sec></>}</>
 }
 const Dash = ({ s, o }) => { const w = o.strokeWidth || 6; return <div className="tabs small">{[['Solid', null], ['Dashed', [w * 3, w * 2.5]], ['Dotted', [.1, w * 2]]].map(([n, d]) => <button key={n} aria-pressed={n === 'Solid' ? !o.strokeDashArray?.length : n === 'Dotted' ? o.strokeDashArray?.[0] === .1 : o.strokeDashArray?.[0] > .1} onClick={() => s.set({ strokeDashArray: d, strokeLineCap: n === 'Dashed' ? 'butt' : 'round' }, true)}>{n}</button>)}</div> }
 function ChartEdit({ s, o }) {

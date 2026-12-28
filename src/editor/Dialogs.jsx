@@ -54,25 +54,6 @@ export function History({ id, s, save, onClose }) {
 export function Shortcuts({ onClose }) {
   return <Modal title="Keyboard shortcuts" onClose={onClose}><dl className="keys">{[['T, R, C, L', 'Add text, square, circle, line'], ['Ctrl Z, Ctrl Y', 'Undo, redo'], ['Ctrl C, X, V, D', 'Copy, cut, paste, duplicate'], ['Ctrl G, Ctrl Shift G', 'Group, ungroup'], ['Ctrl A', 'Select everything'], ['[ and ]', 'Send backward, bring forward'], ['Arrows', 'Move by 1, or 10 with Shift'], ['Page Up, Page Down', 'Previous or next page'], ['Ctrl + and −, Ctrl 0', 'Zoom, fit to screen'], ['Hold Ctrl while dragging', 'Turn off snapping'], ['Delete', 'Remove'], ['Space', 'Play or pause the video timeline'], ['S', 'Split the clip at the red line']].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Modal>
 }
-export function CropDialog({ s, onClose }) {
-  const o = s.active, src = useRef(o.getSrc()), box = useRef(), [size, setSize] = useState(null), [r, setR] = useState(null), d = useRef()
-  const ready = e => { const { naturalWidth: w, naturalHeight: h } = e.target; setSize([w, h]); setR({ x: o.cropX / w, y: o.cropY / h, w: o.width / w, h: o.height / h }) }
-  const down = (e, k) => { e.preventDefault(); e.stopPropagation(); const b = box.current.getBoundingClientRect(); d.current = { k, x: e.clientX, y: e.clientY, r, b }; box.current.setPointerCapture(e.pointerId) }
-  const move = e => {
-    if (!d.current) return
-    const { k, r: a, b } = d.current, dx = (e.clientX - d.current.x) / b.width, dy = (e.clientY - d.current.y) / b.height, n = { ...a }, cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
-    if (k === 'm') { n.x = cl(a.x + dx, 0, 1 - a.w); n.y = cl(a.y + dy, 0, 1 - a.h) }
-    if (k.includes('e')) n.w = cl(a.w + dx, .03, 1 - a.x)
-    if (k.includes('s')) n.h = cl(a.h + dy, .03, 1 - a.y)
-    if (k.includes('w')) { n.x = cl(a.x + dx, 0, a.x + a.w - .03); n.w = a.w + a.x - n.x }
-    if (k.includes('n')) { n.y = cl(a.y + dy, 0, a.y + a.h - .03); n.h = a.h + a.y - n.y }
-    setR(n)
-  }
-  const ratio = q => { const [w, h] = size, a = q * h / w; const nw = Math.min(1, a), nh = nw / a; setR({ x: (1 - nw) / 2, y: (1 - nh) / 2, w: nw, h: nh }) }
-  const done = () => { const c = o.getCenterPoint(); o.set({ cropX: r.x * size[0], cropY: r.y * size[1], width: r.w * size[0], height: r.h * size[1] }); o.setPositionByOrigin(c, 'center', 'center'); o.dirty = true; o.setCoords(); s.canvas.requestRenderAll(); s.commit(); onClose() }
-  return <Modal title="Crop" onClose={onClose} wide><div className="crop"><div ref={box} onPointerMove={move} onPointerUp={() => { d.current = null }}><img src={src.current} alt="" onLoad={ready} draggable={false} />{r && <div className="cropbox" style={{ left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' }} onPointerDown={e => down(e, 'm')}>{['nw', 'ne', 'sw', 'se'].map(k => <i key={k} className={k} onPointerDown={e => down(e, k)} />)}</div>}</div></div>
-    <div className="row between"><div className="tabs small">{[['Square', 1], ['4:5', .8], ['16:9', 16 / 9], ['9:16', 9 / 16]].map(([n, q]) => <button key={n} disabled={!size} onClick={() => ratio(q)}>{n}</button>)}<button disabled={!size} onClick={() => setR({ x: 0, y: 0, w: 1, h: 1 })}>Whole image</button></div><button className="btn main" disabled={!r} onClick={done}>Crop</button></div></Modal>
-}
 /* Removes a plain backdrop by spreading inward from the edges. It is colour-based, not AI, so busy photos will not work well. */
 async function cutOut(o, area) {
   const im = new Image(); im.src = o.getSrc(); await im.decode()
@@ -134,6 +115,8 @@ export function Present({ doc: whole, start: from = 0, onClose }) {
   const { say } = useApp(), root = useRef(), cv = useRef(), st = useRef({ i: start, prev: -1, t0: 0 }), [i, setI] = useState(start), [auto, setAuto] = useState(false), [notes, setNotes] = useState(false), [secs, setSecs] = useState(0), autoRef = useRef(false), pl = useRef(), audio = useRef()
   autoRef.current = auto
   const go = n => { const c = st.current; if (!pl.current || n < 0 || n >= doc.pages.length || n === c.i) return; st.current = { prev: c.i, i: n, t0: performance.now() }; pl.current.enter(n); setI(n) }
+  /* The next thing waiting for a click, or else the next page. */
+  const next = () => { if (!pl.current?.reveal(st.current.i)) go(st.current.i + 1) }
   useEffect(() => {
     let raf, dead, t = Date.now()
     const clock = setInterval(() => setSecs(Math.floor((Date.now() - t) / 1000)), 1000)
@@ -141,18 +124,18 @@ export function Present({ doc: whole, start: from = 0, onClose }) {
     root.current.requestFullscreen?.().catch(() => {})
     Player.create(doc).then(p => {
       if (dead) return p.dispose()
-      pl.current = p; cv.current.width = p.w; cv.current.height = p.h
+      pl.current = p; p.clicks = true; cv.current.width = p.w; cv.current.height = p.h
       const ctx = cv.current.getContext('2d'); st.current.t0 = performance.now(); p.enter(st.current.i)
       if (doc.audio?.url) { const a = audio.current = new Audio(doc.audio.url); a.loop = true; a.volume = doc.audio.volume ?? 1; a.play().catch(() => {}) }
-      const tick = () => { const c = st.current, tt = (performance.now() - c.t0) / 1000; p.draw(ctx, c.i, tt, c.prev); if (autoRef.current && tt >= p.pages[c.i].duration) c.i < doc.pages.length - 1 ? go(c.i + 1) : setAuto(false); raf = requestAnimationFrame(tick) }
+      const tick = () => { const c = st.current, tt = (performance.now() - c.t0) / 1000; p.manual = !autoRef.current; p.clicks = p.manual; p.draw(ctx, c.i, tt, c.prev); if (autoRef.current && tt >= p.pages[c.i].duration) c.i < doc.pages.length - 1 ? go(c.i + 1) : setAuto(false); raf = requestAnimationFrame(tick) }
       tick()
     }).catch(e => { say(e); onClose() })
     const fs = () => { if (!document.fullscreenElement) onClose() }
     document.addEventListener('fullscreenchange', fs)
     return () => { dead = true; cancelAnimationFrame(raf); clearInterval(clock); pl.current?.dispose(); audio.current?.pause(); document.removeEventListener('fullscreenchange', fs); if (document.fullscreenElement) document.exitFullscreen() }
   }, [])
-  const key = e => { e.stopPropagation(); if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); go(st.current.i + 1) } if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) go(st.current.i - 1); if (e.key === 'Escape') onClose(); if (e.key === 'n') setNotes(v => !v) }
-  return <div className="present" ref={root} tabIndex={-1} onKeyDown={key} role="dialog" aria-label="Presentation"><canvas ref={cv} onClick={() => go(st.current.i + 1)} aria-label={`Page ${i + 1}`} />
+  const key = e => { e.stopPropagation(); if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); next() } if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) go(st.current.i - 1); if (e.key === 'Escape') onClose(); if (e.key === 'n') setNotes(v => !v) }
+  return <div className="present" ref={root} tabIndex={-1} onKeyDown={key} role="dialog" aria-label="Presentation"><canvas ref={cv} onClick={next} aria-label={`Page ${i + 1}`} />
     {notes && <div className="pnotes">{doc.pages[i].notes || 'No notes on this page.'}</div>}
     <div className="pbar"><button className="icon" onClick={() => go(i - 1)} disabled={!i} aria-label="Previous page"><ChevronLeft /></button><span>{i + 1} / {doc.pages.length}</span><button className="icon" onClick={() => go(i + 1)} disabled={i === doc.pages.length - 1} aria-label="Next page"><ChevronRight /></button><button className="icon" onClick={() => setAuto(!auto)} aria-label={auto ? 'Pause' : 'Play automatically'}>{auto ? <Pause size={18} /> : <Play size={18} />}</button><button className="icon" aria-pressed={notes} onClick={() => setNotes(!notes)} aria-label="Notes"><NotebookText size={18} /></button><span>{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span><button className="icon" onClick={() => root.current.requestFullscreen?.().catch(() => {})} aria-label="Full screen"><Maximize size={17} /></button><button className="icon" onClick={onClose} aria-label="Stop presenting"><X size={18} /></button></div></div>
 }
