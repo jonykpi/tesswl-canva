@@ -67,6 +67,20 @@ test('uploads: type check, ownership, in-use protection, safe SVG headers', asyn
   await A('POST', '/designs', { title: 'Uses it', doc: d })
   assert.equal((await A('DELETE', '/uploads/' + u.id)).status, 409)
 })
+test('fonts: only the owner can describe one, and one in use is kept', async () => {
+  const u = (await A('POST', '/uploads', 'font', 'font/woff2')).data, about = { id: u.id, family: 'Code "Pro', weight: '700', italic: false }
+  assert.match(u.url, /\.woff2$/)
+  assert.equal((await B('POST', '/fonts', about)).status, 404)
+  assert.equal((await A('POST', '/fonts', { ...about, weight: 'x' })).status, 400)
+  assert.equal((await A('POST', '/fonts', about)).data.family, 'Code Pro')
+  assert.deepEqual((await A('GET', '/uploads')).data.find(x => x.id === u.id).font, { family: 'Code Pro', weight: '700', italic: 0 })
+  const d = doc(); d.pages[0].json.objects.push({ type: 'Textbox', text: 'a', fontFamily: 'Code Pro', fontSrc: { 'Code Pro': [['700', 0, u.url]] } })
+  await A('POST', '/designs', { title: 'Uses the font', doc: d })
+  assert.equal((await A('DELETE', '/uploads/' + u.id)).status, 409)
+  const spare = (await A('POST', '/uploads', 'font', 'font/ttf')).data
+  await A('POST', '/fonts', { ...about, id: spare.id })
+  assert.equal((await A('DELETE', '/uploads/' + spare.id)).status, 200)
+})
 test('flowing documents save, share and keep their kind', async () => {
   const text = t => ({ kind: 'doc', style: { body: 'Lora' }, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] } })
   const d = (await A('POST', '/designs', { title: 'Essay', doc: text('one') })).data.id

@@ -63,7 +63,7 @@ api.use(async (req, _res, next) => {
 })
 
 /* ---- uploads (raw body, so before the JSON parser) ---- */
-const TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/webm': 'weba' }
+const TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/webm': 'weba', 'font/ttf': 'ttf', 'font/otf': 'otf', 'font/woff': 'woff', 'font/woff2': 'woff2' }
 const auth = (req, _res, next) => next(req.user ? undefined : fail(401, 'Please log in.'))
 const room = async (user, size) => {
   if (!(size > 0)) throw fail(400, 'The file is empty.')
@@ -71,7 +71,7 @@ const room = async (user, size) => {
   if (MAX_USER && (await one('SELECT COALESCE(SUM(size), 0) AS n FROM uploads WHERE user = ?', user)).n + size > MAX_USER) throw fail(413, `Your uploads are full (${MAX_USER / 1048576} MB). Delete some files first.`)
 }
 const kindOf = type => {
-  if (!TYPES[type]) throw fail(415, 'That file type is not supported. Use an image, MP4, WebM or an audio file.')
+  if (!TYPES[type]) throw fail(415, 'That file type is not supported. Use an image, MP4, WebM, an audio file or a font.')
   return TYPES[type]
 }
 const addUpload = async (id, user, name, file, type, size) => {
@@ -97,7 +97,7 @@ api.post('/uploads/ticket', auth, async (req, res) => {
   res.json({ path: 'uploads/' + file, token: await files.ticket(file, type, size) })
 })
 api.post('/uploads/done', auth, async (req, res) => {
-  const [, file, id] = /^uploads\/(([0-9a-f-]{36})\.\w{3,4})$/.exec(req.body.path) || []
+  const [, file, id] = /^uploads\/(([0-9a-f-]{36})\.\w{3,5})$/.exec(req.body.path) || []
   const b = file && files.online && !(await one('SELECT 1 FROM uploads WHERE id = ?', id)) && await files.look(file)
   if (!b) throw fail(404, 'The upload did not arrive. Try again.')
   res.json(await addUpload(id, req.user.id, String(req.body.name || 'Upload').slice(0, 200), file, b.contentType, b.size))
@@ -317,12 +317,21 @@ api.delete('/folders/:id', async (req, res) => {
   res.json({ ok: true })
 })
 
-api.get('/uploads', async (req, res) => res.json((await all('SELECT id, name, type, file FROM uploads WHERE user = ? ORDER BY created DESC', req.user.id)).map(({ file, ...u }) => ({ ...u, url: '/uploads/' + file }))))
+api.get('/uploads', async (req, res) => res.json((await all('SELECT u.id, u.name, u.type, u.file, f.family, f.weight, f.italic FROM uploads u LEFT JOIN fonts f ON f.id = u.id WHERE u.user = ? ORDER BY u.created DESC', req.user.id)).map(({ file, family, weight, italic, ...u }) => ({ ...u, url: '/uploads/' + file, ...(family && { font: { family, weight, italic } }) }))))
+/* What an uploaded font file holds. The browser reads this from the file. */
+api.post('/fonts', async (req, res) => {
+  const { id, weight } = req.body, family = String(req.body.family || '').replace(/[^\p{L}\p{N} ._&+-]/gu, '').trim().slice(0, 80), italic = req.body.italic ? 1 : 0
+  if (!family || !/^\d{1,4}( \d{1,4})?$/.test(weight)) throw fail(400, 'That font could not be read.')
+  if (!await one("SELECT 1 FROM uploads WHERE id = ? AND user = ? AND type LIKE 'font/%'", String(id), req.user.id)) throw fail(404, 'Upload not found.')
+  await run('INSERT OR REPLACE INTO fonts VALUES (?,?,?,?)', id, family, weight, italic)
+  res.json({ family, weight, italic })
+})
 api.delete('/uploads/:id', async (req, res) => {
   const u = await one('SELECT * FROM uploads WHERE id = ? AND user = ?', req.params.id, req.user.id)
   if (!u) throw fail(404, 'Upload not found.')
   await live.flushAll()
   if (await one("SELECT 1 FROM designs WHERE instr(doc, ?) UNION SELECT 1 FROM versions WHERE instr(doc, ?) UNION SELECT 1 FROM users WHERE instr(brand, ?)", u.file, u.file, u.file)) throw fail(409, 'This file is used in a design or your brand kit, so it was kept.')
+  await run('DELETE FROM fonts WHERE id = ?', u.id)
   await run('DELETE FROM uploads WHERE id = ?', u.id)
   await files.remove(u.file)
   res.json({ ok: true })

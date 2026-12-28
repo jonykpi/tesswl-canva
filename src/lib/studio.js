@@ -1,5 +1,6 @@
 /* The editor engine. React reads from it and re-renders whenever `emit` fires. */
 import { Control, Canvas, ActiveSelection, Textbox, IText, FabricText, Path, Line, Group, FabricImage, PencilBrush, Shadow, Gradient, util, loadSVGFromURL, Rect, Point } from 'fabric'
+import { carry } from './fonts.js'
 import { CUSTOM, cue, walk, freeClips, freeVideo, ensureFonts, VideoClip, loadVideo, buildWidget, fillFrame, applyAdjust, linear, pageGradient, renderPage, thumbnail } from './render.js'
 import { CLIP, LONGEST, SHORTEST, cutAt, fixed, gaps, span } from './clips.js'
 import { SHAPES, GRAPHICS, FRAMES, uid } from './catalog.js'
@@ -105,7 +106,7 @@ export class Studio {
   commit() {
     clearTimeout(this.timer); clearTimeout(this.beat); this.timer = this.beat = null; this.dirty = false
     if (this.busy || this.broken || this.shown?.id !== this.page.id) return
-    this.canvas.getObjects().forEach(o => { o.id ||= uid() })
+    this.canvas.getObjects().forEach(o => { o.id ||= uid() }); walk(this.canvas.getObjects(), o => o.fontFamily && carry(o))
     const next = this.toJSON(), d = diffJson(this.base, next)
     if (!d) return this.emit()
     if (!this.streamed) this.history.stopCapturing()

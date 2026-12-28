@@ -1,10 +1,11 @@
 /* The font and effects panels, and the text part of the toolbar. */
 import { useEffect, useRef, useState } from 'react'
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Check, ChevronDown, ChevronRight, FileText, Italic, List, Minus, Plus, Search, Strikethrough, SwatchBook, Type, Underline } from 'lucide-react'
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Check, ChevronDown, ChevronRight, FileText, Italic, List, Minus, Plus, Search, Strikethrough, SwatchBook, Trash2, Type, Underline, Upload } from 'lucide-react'
 import { walk } from '../lib/render.js'
 import { effectColour, isText, listOf } from '../lib/studio.js'
-import { KINDS, NEAR, POPULAR, WEIGHTS, fontList, loadFace } from '../lib/fonts.js'
+import { KINDS, NEAR, POPULAR, WEIGHTS, dropFace, fontList, loadFace, mineList } from '../lib/fonts.js'
 import { Num, Slider } from '../ui.jsx'
+import { api } from '../api.js'
 import { Pop } from '../home/parts.jsx'
 
 /* Sizes are shown in points, as in other design apps. Inside, a design is measured in pixels: 3 points are 4 pixels. */
@@ -31,29 +32,31 @@ export function TextTools({ s, t, multi, curve, part, open }) {
 export const EffectButton = ({ t, part, open }) => { const c = effectColour(t); return <>{c && <button className="tb round" aria-pressed={part === 'fxcolour'} aria-label="Effect colour" title="Effect colour" onClick={() => open('fxcolour')}><i style={{ background: c }} /></button>}<button className="tb" aria-pressed={part === 'effects' || !!t.effect} onClick={() => open('effects')}>Effects</button></> }
 
 /* ---- fonts ---- */
-function Row({ f, info, now, weight, pick, near }) {
+function Row({ f, info, now, weight, pick, near, remove }) {
   const ref = useRef(), [here, setHere] = useState(false), [open, setOpen] = useState(false), ws = info ? info[2].split(' ').map(Number) : []
   useEffect(() => { const o = new IntersectionObserver(e => { if (e[0].isIntersecting) { o.disconnect(); loadFace(f, 400).then(() => setHere(true), () => {}) } }, { rootMargin: '150px' }); o.observe(ref.current); return () => o.disconnect() }, [f])
   const on = f === now, w = weight === 'bold' ? 7 : weight === 'normal' ? 4 : weight / 100
   return <div ref={ref} className="fitem"><div className="frow" data-on={on || undefined}>{ws.length > 1 ? <button className="fmore" aria-expanded={open} aria-label={'Styles of ' + f} onClick={() => setOpen(!open)}><ChevronRight size={16} /></button> : <i />}
-    <button className="fname" aria-pressed={on} style={{ fontFamily: here ? `"${f}"` : undefined }} onClick={() => pick(f)}>{f}{near && <small>close to {near}</small>}</button>{on && <Check size={17} />}</div>
+    <button className="fname" aria-pressed={on} style={{ fontFamily: here ? `"${f}"` : undefined }} onClick={() => pick(f)}>{f}{near && <small>close to {near}</small>}</button>{on && <Check size={17} />}{remove && <button className="icon fdel" aria-label={'Delete ' + f} title="Delete this font" onClick={() => remove(f)}><Trash2 size={15} /></button>}</div>
     {open && ws.map(n => <button key={n} className="fstyle" aria-pressed={on && n === w} onClick={() => pick(f, n * 100)}>{WEIGHTS[n] || n * 100}</button>)}</div>
 }
-export function FontPanel({ s, brand, say }) {
-  const [q, setQ] = useState(''), [kind, setKind] = useState(''), [list, setList] = useState({}), [n, setN] = useState(40), end = useRef(), t = s.selected.find(isText)
+export function FontPanel({ s, brand, say, ups, setUps, addFonts, busy }) {
+  const [q, setQ] = useState(''), [kind, setKind] = useState(''), [free, setList] = useState({}), own = mineList(ups), list = { ...free, ...own }, [n, setN] = useState(40), end = useRef(), t = s.selected.find(isText)
   useEffect(() => { fontList().then(setList).catch(() => say(new Error('The full font list could not be loaded. Check your connection.'))) }, [])
   useEffect(() => setN(40), [q, kind])
   const all = Object.keys(list), want = q.trim().toLowerCase(), hit = all.filter(f => (!kind || list[f][1] === kind) && f.toLowerCase().includes(want)).sort((a, b) => b.toLowerCase().startsWith(want) - a.toLowerCase().startsWith(want))
-  const shown = want || kind ? hit : hit.filter(f => !POPULAR.includes(f)), first = kind && !want ? POPULAR.filter(f => list[f]?.[1] === kind) : [], rows = [...first, ...shown.filter(f => !first.includes(f))]
+  const shown = want || kind ? hit : hit.filter(f => !POPULAR.includes(f) && !own[f]), first = kind && !want ? POPULAR.filter(f => list[f]?.[1] === kind) : [], rows = [...first, ...shown.filter(f => !first.includes(f))]
   useEffect(() => { if (!end.current) return; const o = new IntersectionObserver(e => e[0].isIntersecting && setN(x => x + 40), { rootMargin: '300px' }); o.observe(end.current); return () => o.disconnect() }, [n, rows.length])
   if (!t) return null
   const inUse = new Set(); s.pages.forEach(p => walk(p.json.objects, o => o.fontFamily && inUse.add(o.fontFamily)))
-  const mine = [...new Set([brand.heading, brand.body].filter(Boolean))], now = stylesOf(t).fontFamily ?? t.fontFamily, pick = (f, w) => s.setFont(f, w).catch(say), row = (f, near) => <Row key={f} {...{ f, near, now, pick }} info={list[f]} weight={stylesOf(t).fontWeight ?? t.fontWeight} />
+  const mine = [...new Set([brand.heading, brand.body].filter(Boolean))], now = stylesOf(t).fontFamily ?? t.fontFamily, pick = (f, w) => s.setFont(f, w).catch(say), row = (f, near, remove) => <Row key={f + (own[f]?.[4].length || '')} {...{ f, near, now, pick, remove }} info={list[f]} weight={stylesOf(t).fontWeight ?? t.fontWeight} />
+  const remove = async f => { const gone = []; try { for (const u of own[f][4]) { await api.del('/uploads/' + u.id); dropFace(u.url); gone.push(u.id) } } catch (e) { say(e) } setUps(l => l.filter(u => !gone.includes(u.id))) }
   const near = want.length > 2 ? Object.entries(NEAR).filter(([k]) => k.toLowerCase().includes(want) && !list[k]) : []
   return <><label className="csearch2"><Search size={18} /><input type="search" placeholder="Try “Montserrat” or “Lora”" aria-label="Search fonts" value={q} onChange={e => setQ(e.target.value)} /></label>
+    <label className="btn full" aria-disabled={busy}><Upload size={17} />{busy ? 'Adding' : 'Upload fonts'}<input type="file" className="vh" multiple disabled={busy} accept=".ttf,.otf,.woff,.woff2" onChange={e => { const f = [...e.target.files]; e.target.value = ''; addFonts(f) }} /></label>
     <div className="chips fkinds">{KINDS.map(([k, name]) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => setKind(kind === k ? '' : k)}>{name}</button>)}</div>
-    {near.map(([k, fs]) => <div key={k} className="fnear"><p className="hint">{k} needs its own licence, so it is not offered here. These free fonts look much like it:</p>{fs.filter(f => list[f]).map(f => row(f, k))}</div>)}
-    {!want && !kind && <><h3 className="fh"><FileText size={18} />Document fonts</h3>{[...inUse].map(f => row(f))}{mine.length > 0 && <><h3 className="fh"><SwatchBook size={18} />Brand fonts</h3>{mine.map(f => row(f))}</>}<h3 className="fh"><Type size={18} />Popular fonts</h3>{POPULAR.map(f => row(f))}<h3 className="fh"><Type size={18} />All fonts</h3></>}
+    {near.map(([k, fs]) => <div key={k} className="fnear"><p className="hint">{k} needs its own licence, so it is not offered here. If you have one, upload the font file. These free fonts look much like it:</p>{fs.filter(f => list[f]).map(f => row(f, k))}</div>)}
+    {!want && !kind && <><h3 className="fh"><FileText size={18} />Document fonts</h3>{[...inUse].map(f => row(f))}{mine.length > 0 && <><h3 className="fh"><SwatchBook size={18} />Brand fonts</h3>{mine.map(f => row(f))}</>}{Object.keys(own).length > 0 && <><h3 className="fh"><Upload size={18} />Uploaded fonts</h3>{Object.keys(own).sort().map(f => row(f, null, remove))}<p className="hint">Upload only fonts you have a licence for. Anyone who can open a design gets the font files it uses.</p></>}<h3 className="fh"><Type size={18} />Popular fonts</h3>{POPULAR.map(f => row(f))}<h3 className="fh"><Type size={18} />All fonts</h3></>}
     {rows.slice(0, n).map(f => row(f))}{rows.length > n && <i ref={end} className="fend" />}{want && !rows.length && !near.length && all.length > 0 && <p className="empty">No free font has that name.</p>}</>
 }
 

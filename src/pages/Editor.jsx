@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { LayoutTemplate, Shapes, Type, ImagePlus, PenTool, Palette, FolderOpen, MessageSquare, Table2, Film, Undo2, Redo2, Play, Download as Dl, Share2, Scaling, History as Hist, Keyboard, Copy, Trash2, House, Pencil, Eye, ChevronDown, ChevronLeft, ChevronRight, Cloud, CloudAlert, CloudUpload, FilePlus2, Upload, PanelBottom, Ruler, Star, FolderInput, Printer, Replace, Info, NotebookPen, Timer as Tm, LayoutGrid, Maximize, CircleQuestionMark, Check, X, Link2, CalendarPlus, Lock, Pause, RotateCcw, Plus, Minus } from 'lucide-react'
 import { useApp } from '../app-context.js'
 import { api, upload } from '../api.js'
+import { isFont, uploadFonts } from '../lib/fontfile.js'
+import { addMine } from '../lib/fonts.js'
 import { Studio } from '../lib/studio.js'
 import { Live } from '../doc/live.js'
 import Peers from '../editor/Peers.jsx'
@@ -63,7 +65,7 @@ function EditorInner({ id }) {
       if (d.doc.kind === 'doc') return nav('/doc/' + id, { replace: true })
       setMeta({ ...d, doc: null }); l = live.current = new Live(id, () => l && ready())
     }).catch(e => !dead && setErr(e.message))
-    api.get('/uploads').then(setUps).catch(() => {})
+    api.get('/uploads').then(l => { addMine(l); setUps(l) }).catch(() => {})
     const leave = e => { studio.current?.flush(); if (l?.pending) { l.save().catch(() => {}); e.preventDefault() } }
     addEventListener('beforeunload', leave)
     return () => { removeEventListener('beforeunload', leave); const st = studio.current; st?.flush(); dead = true; if (st) picture(); st?.dispose(); l?.destroy(); studio.current = live.current = null }
@@ -86,7 +88,17 @@ function EditorInner({ id }) {
   const lock = mode !== 'edit' || ended, timeline = !!s && !grid && (tl ?? s.clips.length > 0) // opens by itself when the page has a clip
   useEffect(() => { s?.showTimeline(timeline) }, [s, timeline])
   const changeMode = m => { s.flush(); s.canvas.discardActiveObject(); s.setMode(m === 'edit' ? 'select' : 'view'); setMode(m); setTab(m === 'comment' ? 'comments' : m === 'edit' && !small() ? 'elements' : null) }
-  const addFiles = async (files, at) => {
+  const addFonts = async files => {
+    setUpBusy(true)
+    const { added, notes } = await uploadFonts(files, ups)
+    addMine(added); setUps(l => [...added, ...l]); setUpBusy(false)
+    const names = [...new Set(added.map(u => u.font.family))]
+    if (names.length || notes.length) say([names.length && `Added ${names.join(', ')}.`, ...notes].filter(Boolean).join(' '))
+    if (names.length && s?.active && about(s).text) { setTab('font'); await s.refont({}) }
+  }
+  const addFiles = async (every, at) => {
+    const files = every.filter(f => !isFont(f)); if (files.length < every.length) await addFonts(every.filter(isFont))
+    if (!files.length) return
     setUpBusy(true)
     for (const f of files) try { const u = await upload(f); setUps(l => [u, ...l]); if (at) await s.addMedia(u, at === true ? undefined : at) } catch (e) { say(e) }
     setUpBusy(false)
@@ -149,7 +161,7 @@ function EditorInner({ id }) {
   const Mode = MODES[mode], CloudIcon = state === 'Saved' ? Cloud : state === 'Saving' ? CloudUpload : CloudAlert, mark = k => setMarks({ ...marks, [k]: !marks[k] })
   const panel = shown && s && <>
     {shown === 'templates' && <P.TemplatesPanel s={s} />}{shown === 'elements' && <P.ElementsPanel s={s} toUploads={k => { setUpKind(k); setTab('uploads') }} />}{shown === 'text' && <P.TextPanel s={s} />}{shown === 'uploads' && <P.UploadsPanel s={s} list={ups} setList={setUps} addFiles={addFiles} busy={upBusy} kind={upKind} setKind={setUpKind} />}{shown === 'tools' && <P.DrawPanel s={s} swatches={swatches} />}{shown === 'brand' && <P.BrandPanel s={s} />}{shown === 'projects' && <P.ProjectsPanel s={s} id={id} />}{shown === 'bulk' && <P.DataPanel s={s} />}{shown === 'find' && <P.DataPanel s={s} part="find" />}{shown === 'comments' && <P.CommentsPanel s={s} id={id} />}
-    {shown === 'font' && <FontPanel s={s} brand={user.brand} say={say} />}{shown === 'effects' && <EffectsPanel s={s} open={setTab} />}{TINT.includes(shown) && <ColourPanel key={shown + (s.active?.id || s.page.id)} s={s} kind={shown} swatches={swatches} brand={user.brand.colors} slot={slot} />}{shown in EDIT && (s.active || PAGE.includes(shown)) && <>{shown === 'position' && !s.active.locked && <OrderRow s={s} />}<Inspector s={s} swatches={swatches} part={shown} />{shown === 'position' && <><h3>Layers</h3><P.LayersPanel s={s} /></>}</>}</>
+    {shown === 'font' && <FontPanel s={s} brand={user.brand} say={say} ups={ups} setUps={setUps} addFonts={addFonts} busy={upBusy} />}{shown === 'effects' && <EffectsPanel s={s} open={setTab} />}{TINT.includes(shown) && <ColourPanel key={shown + (s.active?.id || s.page.id)} s={s} kind={shown} swatches={swatches} brand={user.brand.colors} slot={slot} />}{shown in EDIT && (s.active || PAGE.includes(shown)) && <>{shown === 'position' && !s.active.locked && <OrderRow s={s} />}<Inspector s={s} swatches={swatches} part={shown} />{shown === 'position' && <><h3>Layers</h3><P.LayersPanel s={s} /></>}</>}</>
 
   return <div className={'editor' + (lock ? ' locked' : '') + (shown ? ' open' : '')}>
     <header className="ed-top bar"><Link className="icon" to="/" aria-label="Back to your designs" title="Home" onClick={leaveTo}><House size={20} /></Link>

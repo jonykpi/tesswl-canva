@@ -1,4 +1,5 @@
 /* The dashboard's pages. */
+import { addMine } from '../lib/fonts.js'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowDownUp, ChevronDown, FolderPlus, LayoutGrid, List, Plus, Shapes, House, Trash2, Upload, FolderUp, Check } from 'lucide-react'
@@ -72,8 +73,8 @@ export function FolderPage({ p }) {
   return <Projects key={id} p={p} title={f.name} filter={d => d.folder === id} empty="This folder is empty. Use the menu on a design to move it here." action={<button className="btn" onClick={() => { p.act(api.del('/folders/' + id), 'Folder removed. Its designs are still in Projects.'); nav('/projects') }}><Trash2 size={16} />Remove folder</button>} />
 }
 export function UploadsPage({ p }) {
-  const { say } = useApp(), [list, setList] = useState(null), get = () => api.get('/uploads').then(setList).catch(say)
+  const { say } = useApp(), [list, setList] = useState(null), get = () => api.get('/uploads').then(l => { addMine(l); setList(l) }).catch(say)
   useEffect(() => { get() }, [])
   return <><div className="row between top"><h1>Uploads</h1><button className="btn main" onClick={() => p.setDlg({ create: 'upload' })}><Upload size={17} />Upload</button></div><p className="lead">Everything you have added to a design. Files in use cannot be deleted.</p>
-    {list?.length === 0 && <p className="empty">No uploads yet.</p>}<div className="dgrid">{list?.map(u => <article key={u.id} className="dcard"><div className="dthumb">{u.type.startsWith('image/') ? <img src={u.url} alt="" loading="lazy" /> : u.type.startsWith('video/') ? <video src={u.url} preload="metadata" controls /> : <audio src={u.url} controls />}</div><div className="dname"><b title={u.name}>{u.name}</b><button className="icon" aria-label={'Delete ' + u.name} title="Delete" onClick={() => api.del('/uploads/' + u.id).then(() => { say('Upload deleted'); get() }).catch(say)}><Trash2 size={16} /></button></div></article>)}</div></>
+    {list?.length === 0 && <p className="empty">No uploads yet.</p>}<div className="dgrid">{list?.map(u => <article key={u.id} className="dcard"><div className="dthumb">{u.type.startsWith('image/') ? <img src={u.url} alt="" loading="lazy" /> : u.type.startsWith('video/') ? <video src={u.url} preload="metadata" controls /> : u.type.startsWith('font/') ? <span style={{ font: `40px "${u.font?.family || ''}"` }}>Ag</span> : <audio src={u.url} controls />}</div><div className="dname"><b title={u.name}>{u.name}</b><button className="icon" aria-label={'Delete ' + u.name} title="Delete" onClick={() => api.del('/uploads/' + u.id).then(() => { say('Upload deleted'); get() }).catch(say)}><Trash2 size={16} /></button></div></article>)}</div></>
 }

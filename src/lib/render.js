@@ -3,10 +3,10 @@ import { StaticCanvas, FabricImage, FabricObject, Textbox, FabricText, Rect, Cir
 import QRCode from 'qrcode'
 import { FRAMES, uid } from './catalog.js'
 import { CLIP, sourceAt } from './clips.js'
-import { loadFace } from './fonts.js'
+import { addFaces, faceKey, loadFace } from './fonts.js'
 import './words.js'
 
-export const CUSTOM = ['id', 'name', 'locked', 'anim', 'animDelay', 'meta', 'adjust', 'effect', 'caps', 'link', ...CLIP]
+export const CUSTOM = ['id', 'name', 'locked', 'anim', 'animDelay', 'meta', 'adjust', 'effect', 'caps', 'fontSrc', 'link', ...CLIP]
 FabricImage.ownDefaults.srcFromAttribute = true // keep upload URLs relative so designs survive a domain change
 Object.assign(FabricObject.ownDefaults, { cornerColor: '#ffffff', cornerStrokeColor: '#ff5a36', borderColor: '#ff5a36', cornerStyle: 'circle', cornerSize: 11, transparentCorners: false, borderScaleFactor: 1.6, padding: 0 })
 
@@ -66,8 +66,9 @@ export async function ensureFonts(json) {
   const need = new Map()
   walk(json?.objects, o => {
     if (!o.fontFamily) return
+    for (const [f, list] of Object.entries(o.fontSrc || {})) addFaces(f, list)
     const odd = [...new Set(o.text || '')].filter(c => c > '~').sort().join(''), kinds = [o, ...(Array.isArray(o.styles) ? o.styles.map(x => ({ ...o, ...x.style })) : [])]
-    for (const k of kinds) for (const w of ['normal', k.fontWeight || 'normal']) { const args = [k.fontFamily, w, k.fontStyle === 'italic', odd]; need.set(args.join('|'), args) }
+    for (const k of kinds) for (const w of ['normal', k.fontWeight || 'normal']) { const args = [k.fontFamily, w, k.fontStyle === 'italic', odd]; need.set([...args, faceKey(k.fontFamily)].join('|'), args) }
   })
   await Promise.all([...need].filter(([k]) => !ready.has(k)).map(async ([k, args]) => { try { await loadFace(...args); ready.add(k) } catch { /* fall back to a system font, and try again next time */ } }))
 }

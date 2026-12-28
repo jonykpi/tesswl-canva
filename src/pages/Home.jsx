@@ -3,6 +3,8 @@ import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-ro
 import { Plus, Star, Trash2, FolderPlus, Folder, Shapes, Palette, CalendarDays, LogOut, MoreHorizontal, ChevronLeft, ChevronRight, Users, Upload, X, Bell, CircleHelp, FolderOpen, House, PanelLeft, Link2, FolderUp } from 'lucide-react'
 import { useApp } from '../app-context.js'
 import { api, upload } from '../api.js'
+import { isFont } from '../lib/fontfile.js'
+import { addMine, mineList } from '../lib/fonts.js'
 import { FONTS, mediaDoc } from '../lib/catalog.js'
 import { thumbnail, loadVideo, renderPage } from '../lib/render.js'
 import { Mark, Modal, Field, Color } from '../ui.jsx'
@@ -29,6 +31,7 @@ export default function Home() {
     setBusy(true)
     try {
       const list = []
+      if (files.some(isFont)) throw new Error('Open a design, select some text and choose Upload fonts in the font list.')
       for (const f of files) {
         const u = await upload(f)
         if (u.type.startsWith('video/')) { const v = await loadVideo(u.url); list.push({ ...u, video: true, w: v.videoWidth, h: v.videoHeight, duration: v.duration }) }
@@ -105,9 +108,10 @@ function Help({ onClose }) {
   return <aside className="helpside" aria-label="Help"><header><h2>Help</h2><button className="icon" onClick={onClose} aria-label="Close help"><X size={18} /></button></header><input autoFocus type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="What do you want to do?" aria-label="Search help" />{list.map(([t, a]) => <details key={t} open={list.length === 1 || undefined}><summary>{t}</summary><p>{a}</p></details>)}{!list.length && <p className="empty">No answer has those words. Try one word, like share or video.</p>}</aside>
 }
 function BrandKit() {
-  const { user, setUser, say } = useApp(), b = { colors: [], heading: '', body: '', logos: [], ...user.brand }, [c, setC] = useState('#ff5a36')
+  const { user, setUser, say } = useApp(), b = { colors: [], heading: '', body: '', logos: [], ...user.brand }, [c, setC] = useState('#ff5a36'), [own, setOwn] = useState([])
+  useEffect(() => { api.get('/uploads').then(l => { addMine(l); setOwn(Object.keys(mineList(l))) }).catch(() => {}) }, [])
   const put = x => api.put('/brand', { ...b, ...x }).then(brand => setUser({ ...user, brand })).catch(say)
-  const F = ({ k, label }) => <Field label={label}><select value={b[k]} onChange={e => put({ [k]: e.target.value })} style={{ fontFamily: b[k] }}><option value="">Not set</option>{FONTS.map(f => <option key={f}>{f}</option>)}</select></Field>
+  const F = ({ k, label }) => <Field label={label}><select value={b[k]} onChange={e => put({ [k]: e.target.value })} style={{ fontFamily: b[k] }}><option value="">Not set</option>{own.length > 0 && <optgroup label="Uploaded">{own.map(f => <option key={f}>{f}</option>)}</optgroup>}{b[k] && ![...own, ...FONTS].includes(b[k]) && <option>{b[k]}</option>}{FONTS.map(f => <option key={f}>{f}</option>)}</select></Field>
   return <><h1>Brand kit</h1><p className="lead">Your colours, fonts and logos show up in the editor’s Brand panel, ready to apply.</p>
     <h2>Colours</h2><div className="brand-colors">{b.colors.map(x => <div key={x}><i style={{ background: x }} /><small>{x}</small><button className="icon" onClick={() => put({ colors: b.colors.filter(y => y !== x) })} aria-label={'Remove ' + x}><X size={14} /></button></div>)}<div className="row"><Color value={c} onChange={setC} label="New brand colour" /><button className="btn" disabled={b.colors.includes(c)} onClick={() => put({ colors: [...b.colors, c] })}>Add colour</button></div></div>
     <h2>Fonts</h2><div className="row"><F k="heading" label="Headings" /><F k="body" label="Body text" /></div>

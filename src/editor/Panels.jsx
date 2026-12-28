@@ -56,7 +56,7 @@ export function TextPanel({ s }) {
     <h3>Pairings</h3>{TEXT_COMBOS.map(c => <button key={c.name} className="combo" onClick={() => s.addCombo(c.items)} aria-label={'Add ' + c.name}>{c.items.map(i => <span key={i.text} style={{ fontFamily: i.fontFamily, fontWeight: i.fontWeight, fontSize: 12 + i.fontSize * 13, color: i.fill }}>{i.text}</span>)}</button>)}</>
 }
 export function UploadsPanel({ s, list: every, setList, addFiles, busy, kind, setKind }) {
-  const { say } = useApp(), list = every.filter(u => u.type.startsWith(kind)), use = u => s.addMedia(u).catch(say)
+  const { say } = useApp(), list = every.filter(u => !u.type.startsWith('font/') && u.type.startsWith(kind)), use = u => s.addMedia(u).catch(say)
   return <><label className="btn main full"><Upload size={17} />{busy ? 'Uploading' : 'Upload files'}<input type="file" hidden multiple accept="image/*,video/mp4,video/webm,audio/*" onChange={e => { addFiles([...e.target.files]); e.target.value = '' }} /></label>
     <p className="hint">Images, MP4 or WebM video, and audio. You can also drop files on the page or paste a picture.</p>
     <div className="tabs small">{[['', 'All'], ['image', 'Pictures'], ['video', 'Videos'], ['audio', 'Sounds']].map(([k, n]) => <button key={n} aria-pressed={kind === k} onClick={() => setKind(k)}>{n}</button>)}</div>
