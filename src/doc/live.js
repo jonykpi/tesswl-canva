@@ -17,7 +17,11 @@ export class Live {
     this.doc.on('update', (u, from) => { if (from !== this) { this.unsent = true; this.sendDoc(e => sync.writeUpdate(e, u)); this.onLocal?.() } })
     this.awareness.on('update', ({ added, updated, removed }, from) => { if (from !== this) this.send(pack(MSG.aware, e => enc.writeVarUint8Array(e, encodeAwarenessUpdate(this.awareness, [...added, ...updated, ...removed])))) })
     this.awareness.on('change', () => this.onChange())
-    this.wake = () => { if (this.state === 'offline') this.connect() }
+    this.wake = () => {
+      clearTimeout(this.nap)
+      if (globalThis.document?.hidden) this.nap = setTimeout(() => { if (this.ready && !this.pending) { this.asleep = true; this.ws.close() } }, 60e3) // a forgotten tab should not keep a server busy
+      else if (this.asleep || this.state === 'offline') { this.asleep = false; this.connect() }
+    }
     addEventListener('online', this.wake); addEventListener('visibilitychange', this.wake)
     this.connect()
   }
@@ -43,7 +47,10 @@ export class Live {
       if (this.done) return // already ended for a reason of its own
       const end = Object.keys(CLOSE).find(k => CLOSE[k] === e.code)
       if (end) return this.set(end)
-      this.set('offline'); this.timer = setTimeout(() => this.connect(), Math.min(15000, 700 * 2 ** this.tries++) * (.7 + Math.random() * .6))
+      if (this.asleep) return
+      // Online, a connection is renewed every few minutes. Only mention it when it does not come straight back.
+      if (this.state !== 'live') this.set('offline'); else { this.onChange(); clearTimeout(this.soon); this.soon = setTimeout(() => { if (!this.ready && !this.closed && !this.done) this.set('offline') }, 2500) }
+      this.timer = setTimeout(() => this.connect(), Math.min(15000, (this.state === 'live' ? 200 : 700) * 2 ** this.tries++) * (.7 + Math.random() * .6))
     }
   }
   read(data) {
@@ -72,7 +79,7 @@ export class Live {
   }
   destroy() {
     this.awareness.setLocalState(null) // tells the others at once
-    this.closed = true; clearTimeout(this.timer); removeEventListener('online', this.wake); removeEventListener('visibilitychange', this.wake)
+    this.closed = true; clearTimeout(this.timer); clearTimeout(this.soon); clearTimeout(this.nap); removeEventListener('online', this.wake); removeEventListener('visibilitychange', this.wake)
     this.ws?.close(); this.awareness.destroy(); this.doc.destroy()
   }
 }

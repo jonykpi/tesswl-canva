@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "functions": { "api/index.js": { "maxDuration": 300 } },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/live/(.*)", "destination": "/api" },
+    { "source": "/uploads/:file([\\w-]+\\.\\w+)", "destination": "https://eb4uxgp9c3wshuhw.public.blob.vercel-storage.com/uploads/:file" },
+    { "source": "/((?!assets/|scenes/).*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/uploads/:file([\\w-]+\\.\\w+)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" }
+      ]
+    }
+  ]
+}

@@ -10,13 +10,19 @@ npm run build && npm start   # production
 ```
 
 Needs Node 24 or newer (it uses the built-in SQLite). Everything is stored in `data/`: back that folder up.
-Designs and documents are edited live over a WebSocket at `/live/`. Behind a proxy, let it pass WebSocket upgrades and the original `Host` header. Run one copy of the server: open ones are held in its memory.
+Designs and documents are edited live over a WebSocket at `/live/`. Behind a proxy, let it pass WebSocket upgrades and the original `Host` header.
 
 Set `COOKIE_SECURE=1` when you serve it over HTTPS, `PORT` to change the port, and `DATA_DIR` to move the data.
 
+## On Vercel
+
+Every push to `main` publishes the site. The project needs two stores, both under Storage in the Vercel project: a **Turso** database (sets `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`) and a public **Blob** store (sets `BLOB_READ_WRITE_TOKEN`). The address of the Blob store is written in `vercel.json`. Tables are made on the first start. Each person can upload 250 MB in total; set `UPLOAD_LIMIT_MB` to change that.
+
 | Where | What |
 |---|---|
-| `server/index.js` | Accounts, designs, sharing, uploads, versions, comments |
+| `server/app.js` | Accounts, designs, sharing, uploads, versions, comments |
+| `server/index.js`, `api/index.js` | Starts the server on a computer, and on Vercel |
+| `server/db.js`, `server/files.js` | Where data and uploads are kept: files on a computer, Turso and Vercel Blob online |
 | `server/live.js`, `src/doc/live.js` | Live editing: server and browser side |
 | `src/lib/board.js` | How a page design is stored while several people edit it |
 | `src/home` | Dashboard pages, cards and dialogs |

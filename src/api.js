@@ -20,5 +20,13 @@ export async function upload(file) {
     }
     bmp.close()
   }
-  return call('POST', '/uploads', body, { 'Content-Type': type || 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name || 'Upload') })
+  type ||= 'application/octet-stream'
+  // Online, files go straight to storage. On your own computer there is no ticket and the server takes them.
+  const { token, path } = await call('POST', '/uploads/ticket', JSON.stringify({ type, size: body.size }), { 'Content-Type': 'application/json' })
+  if (token) {
+    const { put } = await import('@vercel/blob/client')
+    await put(path, body, { access: 'public', token, contentType: type, multipart: body.size > 50e6 }).catch(() => { throw new Error(`${file.name || 'The file'} could not be uploaded. Try again.`) })
+    return call('POST', '/uploads/done', JSON.stringify({ path, name: file.name || 'Upload' }), { 'Content-Type': 'application/json' })
+  }
+  return call('POST', '/uploads', body, { 'Content-Type': type, 'X-Filename': encodeURIComponent(file.name || 'Upload') })
 }
